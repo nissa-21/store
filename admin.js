@@ -17,12 +17,25 @@ import {
 
 const DEFAULT_PASS = "nissa2026";
 
+function safeLocalGet(key) {
+  try { return window.localStorage.getItem(key); } catch (e) { return null; }
+}
+function safeLocalSet(key, val) {
+  try { window.localStorage.setItem(key, val); } catch (e) {}
+}
+function safeLocalRemove(key) {
+  try { window.localStorage.removeItem(key); } catch (e) {}
+}
+function safeSessionRemove(key) {
+  try { window.sessionStorage.removeItem(key); } catch (e) {}
+}
+
 // Limpieza automática única del token anterior para permitir ingresar uno nuevo limpio
 (function checkAndPurgeOldTokenOnce() {
   const CLEANUP_KEY = "nissa_gh_token_clean_v3";
-  if (!localStorage.getItem(CLEANUP_KEY)) {
-    localStorage.removeItem("gh_token");
-    localStorage.setItem(CLEANUP_KEY, "true");
+  if (!safeLocalGet(CLEANUP_KEY)) {
+    safeLocalRemove("gh_token");
+    safeLocalSet(CLEANUP_KEY, "true");
   }
 })();
 
@@ -95,7 +108,7 @@ let mqFormDraft = {
 let isSessionAuthenticated = false;
 
 function getStoredPassword() {
-  return localStorage.getItem("nissa_admin_pass") || DEFAULT_PASS;
+  return safeLocalGet("nissa_admin_pass") || DEFAULT_PASS;
 }
 
 function isAuthenticated() {
@@ -103,18 +116,18 @@ function isAuthenticated() {
 }
 
 function handleLogin(e) {
-  if (e) e.preventDefault();
+  if (e && typeof e.preventDefault === "function") e.preventDefault();
   const input = document.getElementById("admin-pass");
   const errorMsg = document.getElementById("login-error");
   if (!input) return;
 
-  const entered = input.value.trim();
-  const correct = getStoredPassword();
+  const entered = String(input.value || "").trim();
+  const correct = String(getStoredPassword() || DEFAULT_PASS).trim();
 
   if (entered === correct) {
     isSessionAuthenticated = true;
     // Clear any previous persistent session flag so a reload always re-prompts
-    sessionStorage.removeItem("nissa_admin_auth");
+    safeSessionRemove("nissa_admin_auth");
     if (errorMsg) errorMsg.style.display = "none";
     input.value = ""; // Clear password from DOM
     showAdminApp();
@@ -132,7 +145,7 @@ function handleLogin(e) {
 function handleLogout() {
   if (confirm("¿Estás seguro de que deseás cerrar la sesión del panel?")) {
     isSessionAuthenticated = false;
-    sessionStorage.removeItem("nissa_admin_auth");
+    safeSessionRemove("nissa_admin_auth");
     stopManualQuotesSubscription();
     const input = document.getElementById("admin-pass");
     if (input) input.value = "";
@@ -179,7 +192,7 @@ function saveNewPass(e) {
     return;
   }
 
-  localStorage.setItem("nissa_admin_pass", newPass);
+  safeLocalSet("nissa_admin_pass", newPass);
   closePassModal();
   showAlert("✓ Contraseña actualizada correctamente.");
 }
@@ -189,7 +202,7 @@ function saveNewPass(e) {
 // ========================================================
 function initAdminOnLoad() {
   // Asegurar siempre cierre de cualquier sesión previa y exigir contraseña obligatoria
-  sessionStorage.removeItem("nissa_admin_auth");
+  safeSessionRemove("nissa_admin_auth");
   isSessionAuthenticated = false;
   showLoginScreen();
 
@@ -223,17 +236,17 @@ function showAdminApp() {
   if (login) login.style.display = "none";
   if (app) app.style.display = "flex";
 
-  loadInitialProducts();
-  loadAllCachedImages();
-  loadInitialCotizador();
-  loadInitialSiteConfig();
-  loadInitialManualQuotes();
-  renderCategoryFilter();
-  renderProductsList();
-  renderCotizadorDynamicActions();
-  checkDraftStatus();
-  updateCountsBadge();
-  setupDropzoneAndPasteEvents();
+  try { loadInitialProducts(); } catch (e) { console.error("Error cargando productos:", e); }
+  try { loadAllCachedImages(); } catch (e) { console.error("Error cargando imágenes:", e); }
+  try { loadInitialCotizador(); } catch (e) { console.error("Error cargando cotizador:", e); }
+  try { loadInitialSiteConfig(); } catch (e) { console.error("Error cargando estética:", e); }
+  try { loadInitialManualQuotes(); } catch (e) { console.error("Error cargando presupuestos:", e); }
+  try { renderCategoryFilter(); } catch (e) {}
+  try { renderProductsList(); } catch (e) {}
+  try { renderCotizadorDynamicActions(); } catch (e) {}
+  try { checkDraftStatus(); } catch (e) {}
+  try { updateCountsBadge(); } catch (e) {}
+  try { setupDropzoneAndPasteEvents(); } catch (e) {}
 }
 
 function loadInitialProducts() {

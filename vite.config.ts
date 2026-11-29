@@ -365,18 +365,39 @@ export default defineConfig(() => {
               }
             }
 
-            // Reescrituras de rutas amigables
-            if (req.url === '/terminos-y-condiciones') {
-              req.url = '/terminos-y-condiciones.html';
-            } else if (req.url === '/admin' || req.url === '/admin/') {
-              req.url = '/admin.html';
-            } else if (req.url && (req.url === '/presupuesto' || req.url.startsWith('/presupuesto?'))) {
-              req.url = req.url.replace(/^\/presupuesto/, '/presupuesto.html');
-            } else if (req.url && /^\/p\/[a-zA-Z0-9_-]+/.test(req.url)) {
-              const quoteId = req.url.split('?')[0].replace(/^\/p\//, '').replace(/\/.*$/, '');
+            // Reescrituras de rutas amigables (sin depender de ausencia de query strings)
+            const [reqPath, reqQuery] = (req.url || '').split('?');
+            const reqQs = reqQuery ? `?${reqQuery}` : '';
+            if (reqPath === '/terminos-y-condiciones' || reqPath === '/terminos-y-condiciones/') {
+              req.url = `/terminos-y-condiciones.html${reqQs}`;
+            } else if (reqPath === '/admin' || reqPath === '/admin/') {
+              req.url = `/admin.html${reqQs}`;
+            } else if (reqPath === '/presupuesto' || reqPath === '/presupuesto/') {
+              req.url = `/presupuesto.html${reqQs}`;
+            } else if (/^\/p\/[a-zA-Z0-9_-]+/.test(reqPath)) {
+              const quoteId = reqPath.replace(/^\/p\//, '').replace(/\/.*$/, '');
               req.url = `/presupuesto.html?q=${encodeURIComponent(quoteId)}`;
-            } else if (req.url && req.url.startsWith('/producto/')) {
-              req.url = '/index.html';
+            } else if (reqPath.startsWith('/producto/')) {
+              req.url = `/index.html${reqQs}`;
+            }
+            next();
+          });
+        },
+        configurePreviewServer(server) {
+          server.middlewares.use((req, _res, next) => {
+            const [reqPath, reqQuery] = (req.url || '').split('?');
+            const reqQs = reqQuery ? `?${reqQuery}` : '';
+            if (reqPath === '/terminos-y-condiciones' || reqPath === '/terminos-y-condiciones/') {
+              req.url = `/terminos-y-condiciones.html${reqQs}`;
+            } else if (reqPath === '/admin' || reqPath === '/admin/') {
+              req.url = `/admin.html${reqQs}`;
+            } else if (reqPath === '/presupuesto' || reqPath === '/presupuesto/') {
+              req.url = `/presupuesto.html${reqQs}`;
+            } else if (/^\/p\/[a-zA-Z0-9_-]+/.test(reqPath)) {
+              const quoteId = reqPath.replace(/^\/p\//, '').replace(/\/.*$/, '');
+              req.url = `/presupuesto.html?q=${encodeURIComponent(quoteId)}`;
+            } else if (reqPath.startsWith('/producto/')) {
+              req.url = `/index.html${reqQs}`;
             }
             next();
           });

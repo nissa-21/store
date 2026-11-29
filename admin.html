@@ -30,7 +30,7 @@
         <span><strong>Paso de seguridad obligatorio:</strong> Ingresá la contraseña para acceder al panel.</span>
       </div>
 
-      <form id="login-form" class="login-form" onsubmit="handleLogin(event)">
+      <form id="login-form" class="login-form">
         <div class="form-group">
           <label for="admin-pass">Contraseña de administrador:</label>
           <div class="input-with-action">
@@ -43,10 +43,58 @@
           ⚠️ Contraseña incorrecta. Por favor volvé a intentarlo.
         </div>
 
-        <button type="submit" class="btn btn-primary btn-block">
+        <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block">
           Ingresar al Panel ➔
         </button>
       </form>
+
+      <script>
+        (function () {
+          if (typeof window.togglePassVisibility !== "function") {
+            window.togglePassVisibility = function (inputId) {
+              var el = document.getElementById(inputId);
+              if (el) el.type = el.type === "password" ? "text" : "password";
+            };
+          }
+          var form = document.getElementById("login-form");
+          var btn = document.getElementById("login-submit-btn");
+          var errBox = document.getElementById("login-error");
+          if (!form) return;
+          form.addEventListener("submit", function (e) {
+            e.preventDefault();
+            if (typeof window.handleLogin === "function") {
+              window.handleLogin(e);
+              return;
+            }
+            if (btn) {
+              btn.disabled = true;
+              btn.textContent = "Cargando panel...";
+            }
+            var attempts = 0;
+            var timer = setInterval(function () {
+              attempts++;
+              if (typeof window.handleLogin === "function") {
+                clearInterval(timer);
+                if (btn) {
+                  btn.disabled = false;
+                  btn.textContent = "Ingresar al Panel ➔";
+                }
+                window.handleLogin(e);
+              } else if (attempts >= 100) {
+                clearInterval(timer);
+                if (btn) {
+                  btn.disabled = false;
+                  btn.textContent = "Ingresar al Panel ➔";
+                }
+                if (errBox) {
+                  errBox.style.display = "block";
+                  errBox.textContent = "⚠️ No se pudo terminar de cargar el panel. Recargá la página e intentá de nuevo.";
+                }
+              }
+            }, 100);
+          });
+        })();
+      </script>
 
       <div class="login-footer">
         <a href="/" class="login-back-link">← Volver a la tienda pública</a>
