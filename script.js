@@ -660,7 +660,21 @@ function checkRoute() {
   const presupuestoSection = document.getElementById("presupuesto-cliente-section");
   if (nav) nav.classList.remove("active");
 
-  // 0. Verificar si llegó un link de presupuesto a mano (?presupuesto=... o ?orden=...)
+  // 0. Verificar si llegó un link corto de presupuesto Firebase (?q=... o /p/...)
+  const firebaseQuoteId = searchParams.get("q") || (pathname.match(/^\/(?:p|presupuesto)\/([a-zA-Z0-9_-]+)/i) || [])[1];
+  if (firebaseQuoteId && presupuestoSection) {
+    document.documentElement.classList.add("is-quote-route");
+    if (mainContent) mainContent.style.display = "none";
+    if (productoSection) productoSection.style.display = "none";
+    if (terminosSection) terminosSection.style.display = "none";
+    presupuestoSection.style.display = "block";
+    document.title = "Presupuesto de Reparación - NISSA";
+    window.scrollTo(0, 0);
+    currentModalProduct = null;
+    return;
+  }
+
+  // 0b. Verificar si llegó un link de presupuesto legado (?presupuesto=... o ?orden=...)
   const quoteParam = searchParams.get("presupuesto") || searchParams.get("orden");
   if (quoteParam && presupuestoSection) {
     if (mainContent) mainContent.style.display = "none";
@@ -676,6 +690,7 @@ function checkRoute() {
     return;
   }
 
+  document.documentElement.classList.remove("is-quote-route");
   if (presupuestoSection) presupuestoSection.style.display = "none";
 
   // 1. Verificar si la ruta es Términos y Condiciones

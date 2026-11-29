@@ -2,6 +2,18 @@
 // NISSA ADMIN - LÓGICA DE CONTROL DE CATÁLOGO Y PRECIOS
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
+import {
+  ADMIN_EMAIL,
+  signInAdminWithGoogle,
+  signOutAdminGoogle,
+  subscribeAdminAuth,
+  isAuthorizedAdminUser,
+  createManualQuote,
+  subscribeManualQuotes,
+  getQuoteSubmission,
+  updateManualQuoteStatus,
+  deleteManualQuote as deleteManualQuoteDoc,
+} from "./src/firebaseQuotes.ts";
 
 const DEFAULT_PASS = "nissa2026";
 
@@ -46,14 +58,35 @@ let originalSiteConfigBackup = null;
 let activeEsteticaSubtab = "orden";
 let pendingBannerFileState = { dataUrl: "", filename: "" };
 
-// Estado de Presupuestos a Mano (Órdenes de Reparación Personalizadas)
+// Estado de Presupuestos a Mano (Firebase Firestore + Google Auth)
+let mqAuthUser = null;
+let mqAuthReady = false;
+let mqAuthUnsubscribe = null;
+let mqQuotesUnsubscribe = null;
 let manualQuotesList = [];
-let editingManualQuoteId = null;
+const quoteSubmissionsCache = new Map();
 let lastGeneratedQuoteId = null;
+let lastGeneratedQuoteObj = null;
 let manualQuoteSearchTerm = "";
 let manualQuoteStatusFilter = "todos";
 const expandedManualQuotes = new Set();
 const revealedQuotePins = new Set();
+const pendingDeleteQuoteIds = new Set();
+let mqSubmitting = false;
+let mqAuthBusy = false;
+let mqAuthError = "";
+let mqFormDraft = {
+  deviceBrand: "",
+  deviceModel: "",
+  repairTitle: "",
+  diagnosis: "",
+  estimatedPrice: "",
+  currency: "ARS",
+  warrantyText: "30 días de garantía",
+  estimatedTime: "",
+  notesForClient: "",
+  requireDeviceAccess: true,
+};
 
 // ========================================================
 // Runtime authentication state (in-memory only).
@@ -100,6 +133,7 @@ function handleLogout() {
   if (confirm("¿Estás seguro de que deseás cerrar la sesión del panel?")) {
     isSessionAuthenticated = false;
     sessionStorage.removeItem("nissa_admin_auth");
+    stopManualQuotesSubscription();
     const input = document.getElementById("admin-pass");
     if (input) input.value = "";
     showLoginScreen();
@@ -5966,29 +6000,7 @@ async function applyAllModifications() {
       }
     }
 
-    // 6. Guardar/Publicar Presupuestos a mano (manual-quotes.json)
-    if (Array.isArray(manualQuotesList)) {
-      const mqJson = JSON.stringify(manualQuotesList, null, 2) + "\n";
-      if (isLocalServer) {
-        const localMqOk = await saveManualQuotesToServer(manualQuotesList);
-        if (localMqOk) anyLocalSaved = true;
-      }
-      if (hasGithubConfig && (manualQuotesList.length > 0 || localStorage.getItem("nissa_manual_quotes_dirty"))) {
-        const putMq = await upsertFileToGithub(
-          cfg,
-          "manual-quotes.json",
-          mqJson,
-          `Actualizar presupuestos a mano (${manualQuotesList.length})`
-        );
-        if (putMq.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-        if (putMq.ok) {
-          anyGithubSaved = true;
-          localStorage.removeItem("nissa_manual_quotes_dirty");
-        }
-      }
-    }
-
-    // 7. Actualizar version.json para invalidar caché en celulares inmediatamente
+    // 6. Actualizar version.json para invalidar caché en celulares inmediatamente
     const versionJsonContent = JSON.stringify({ version: publishVersion }, null, 2) + "\n";
     if (isLocalServer) {
       const localVerOk = await saveVersionFileToServer(publishVersion);
@@ -6216,328 +6228,458 @@ window.saveWarrantyAdjustmentsSettings = saveWarrantyAdjustmentsSettings;
 window.updateRepairPriceAndDiscount = updateRepairPriceAndDiscount;
 
 // ========================================================
-// 11. PRESUPUESTOS A MANO & ÓRDENES DE CELULARES
+// 11. PRESUPUESTOS A MANO & ÓRDENES DE CELULARES (FIREBASE)
 // ========================================================
-function encodePayloadBase64Url(obj) {
-  const json = JSON.stringify(obj);
-  const bytes = new TextEncoder().encode(json);
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const MQ_PUBLIC_ORIGIN_KEY = "nissa_public_quote_origin";
+
+function getSavedPublicQuoteOrigin() {
+  try {
+    return typeof window !== "undefined" && window.localStorage
+      ? String(window.localStorage.getItem(MQ_PUBLIC_ORIGIN_KEY) || "").trim()
+      : "";
+  } catch (e) {
+    return "";
+  }
 }
 
-function decodePayloadBase64Url(str) {
-  if (!str || typeof str !== "string") return null;
-  let b64 = str.trim().replace(/-/g, "+").replace(/_/g, "/");
-  while (b64.length % 4) b64 += "=";
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const json = new TextDecoder().decode(bytes);
-  return JSON.parse(json);
+function getPublicStoreBaseUrl(useCurrentOrigin = false) {
+  if (typeof window === "undefined") {
+    return "https://nissa.tienda/";
+  }
+  const savedCustom = !useCurrentOrigin ? getSavedPublicQuoteOrigin() : "";
+  let origin = window.location.origin;
+  let basePath = (window.location.pathname || "/").replace(/\/admin(?:\.html)?$/i, "/");
+  if (!basePath.endsWith("/")) basePath += "/";
+
+  if (savedCustom) {
+    const withProto = /^https?:\/\//i.test(savedCustom) ? savedCustom : `https://${savedCustom}`;
+    try {
+      const parsed = new URL(withProto);
+      origin = parsed.origin;
+      const customPath = parsed.pathname && parsed.pathname !== "/" ? parsed.pathname : "";
+      basePath = customPath ? (customPath.endsWith("/") ? customPath : `${customPath}/`) : "/";
+    } catch (e) {}
+  } else if (!useCurrentOrigin) {
+    origin = origin.replace(/^(https?:\/\/)ais-dev-/i, "$1ais-pre-");
+  }
+
+  return `${origin}${basePath}`;
 }
 
-function getStoreBaseUrl() {
-  if (typeof window === "undefined") return "https://nissa.tienda/";
-  const origin = window.location.origin || "";
-  const cleanPath = (window.location.pathname || "/").replace(/admin(\.html)?\/?$/i, "");
-  const normalizedPath = cleanPath.endsWith("/") ? cleanPath : cleanPath + "/";
-  return `${origin}${normalizedPath}`;
+function buildManualQuoteShareUrl(quoteId) {
+  return `${getPublicStoreBaseUrl(false)}?q=${encodeURIComponent(quoteId)}`;
 }
 
-function buildManualQuoteShareUrl(quote) {
-  const waNumber = (currentSiteConfig && currentSiteConfig.brand && currentSiteConfig.brand.whatsappNumber)
-    || (currentCotizador && currentCotizador.whatsapp)
-    || "5491136620653";
+function buildManualQuotePreviewUrl(quoteId) {
+  return `${getPublicStoreBaseUrl(true)}?q=${encodeURIComponent(quoteId)}`;
+}
+
+function savePublicQuoteOrigin() {
+  const input = document.getElementById("mq-custom-origin");
+  if (!input) return;
+  const raw = String(input.value || "").trim();
+  if (!raw) {
+    resetPublicQuoteOrigin();
+    return;
+  }
+  const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  try {
+    const parsed = new URL(withProto);
+    const normalized = `${parsed.origin}${parsed.pathname && parsed.pathname !== "/" ? parsed.pathname.replace(/\/+$/, "") : ""}`;
+    window.localStorage.setItem(MQ_PUBLIC_ORIGIN_KEY, normalized);
+    renderPresupuestosSection();
+    showAlert(`✓ Dominio público guardado: ${normalized}`);
+  } catch (e) {
+    showAlert("⚠️ Ingresá un dominio o URL válida (ej: https://nissa.com.ar).");
+  }
+}
+
+function resetPublicQuoteOrigin() {
+  try {
+    window.localStorage.removeItem(MQ_PUBLIC_ORIGIN_KEY);
+  } catch (e) {}
+  renderPresupuestosSection();
+  showAlert("✓ Se restauró el link público automático.");
+}
+
+function formatQuotePrice(amount, currency = "ARS") {
+  const num = Number(amount) || 0;
+  const formatted = num.toLocaleString("es-AR");
+  return currency === "USD" ? `USD ${formatted}` : `$${formatted}`;
+}
+
+function formatFirestoreDate(ts) {
+  if (!ts) return "";
+  try {
+    if (typeof ts.toDate === "function") {
+      return ts.toDate().toLocaleDateString("es-AR");
+    }
+    if (typeof ts === "object" && typeof ts.seconds === "number") {
+      return new Date(ts.seconds * 1000).toLocaleDateString("es-AR");
+    }
+    const d = new Date(ts);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("es-AR");
+  } catch (e) {
+    return "";
+  }
+}
+
+function formatFirestoreDateTime(ts) {
+  if (!ts) return "";
+  try {
+    const d = typeof ts.toDate === "function"
+      ? ts.toDate()
+      : (typeof ts === "object" && typeof ts.seconds === "number" ? new Date(ts.seconds * 1000) : new Date(ts));
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleString("es-AR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch (e) {
+    return "";
+  }
+}
+
+function getManualQuoteStatusInfo(status) {
+  switch (status) {
+    case "aceptado":
+      return { label: "Aceptado", icon: "✓", cls: "st-aceptado" };
+    case "en_reparacion":
+      return { label: "En reparación", icon: "🔧", cls: "st-en_reparacion" };
+    case "listo":
+      return { label: "Listo para retirar", icon: "✅", cls: "st-listo" };
+    case "cancelado":
+      return { label: "Cancelado", icon: "✕", cls: "st-cancelado" };
+    default:
+      return { label: "Pendiente", icon: "⏳", cls: "st-pendiente" };
+  }
+}
+
+function getQuoteWhatsAppHref(q) {
+  if (!q) return "#";
+  const link = buildManualQuoteShareUrl(q.id);
   const businessName = (currentSiteConfig && currentSiteConfig.brand && currentSiteConfig.brand.name)
     || (currentCotizador && currentCotizador.businessName)
     || "NISSA";
+  const fullModel = [q.deviceBrand, q.deviceModel].filter(Boolean).join(" ");
+  const subEntry = quoteSubmissionsCache.get(String(q.id));
+  const sub = subEntry && subEntry.data ? subEntry.data : null;
 
-  const compact = {
-    id: quote.id,
-    c: quote.code,
-    dt: quote.createdAt,
-    d: quote.device,
-    i: quote.issue || "",
-    w: quote.work,
-    p: Number(quote.price) || 0,
-    dp: Number(quote.deposit) || 0,
-    g: quote.warranty || "30 días de garantía",
-    t: quote.estimatedTime || "",
-    n: quote.notes || "",
-    cn: quote.clientName || "",
-    cp: quote.clientPhone || "",
-    bn: businessName,
-    wa: String(waNumber).replace(/\D/g, "")
-  };
-  const encoded = encodePayloadBase64Url(compact);
-  return `${getStoreBaseUrl()}?presupuesto=${encoded}`;
+  const text = `Hola! Te envío el presupuesto ${q.quoteNumber || ""} de *${businessName}* para tu *${fullModel}*:\n` +
+    `• Trabajo: ${q.repairTitle}\n` +
+    `• Total: ${formatQuotePrice(q.estimatedPrice, q.currency)}\n` +
+    (q.warrantyText ? `• Garantía: ${q.warrantyText}\n` : "") +
+    (q.estimatedTime ? `• Demora estimada: ${q.estimatedTime}\n` : "") +
+    `\nIngresá a este link para ver el detalle, aceptar el presupuesto y completar tus datos${q.requireDeviceAccess !== false ? " (y clave/PIN o patrón si hace falta para probarlo)" : ""}:\n${link}`;
+
+  const cleanPhone = sub && sub.customerPhone ? String(sub.customerPhone).replace(/\D/g, "") : "";
+  return cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
+    : `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
-function persistManualQuotesLocal() {
-  try {
-    localStorage.setItem("nissa_manual_quotes", JSON.stringify(manualQuotesList));
-  } catch (e) {}
+function getClientReplyWhatsAppHref(sub, q) {
+  if (!sub || !sub.customerPhone) return "";
+  const cleanPhone = String(sub.customerPhone).replace(/\D/g, "");
+  if (!cleanPhone) return "";
+  const fullModel = [q.deviceBrand, q.deviceModel].filter(Boolean).join(" ");
+  const msg = `Hola ${sub.customerName || ""}! Te escribimos desde NISSA por tu ${fullModel} (${q.quoteNumber || ""}).`;
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
 }
 
-async function saveManualQuotesToServer(list) {
-  try {
-    const res = await fetch("/api/manual-quotes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quotes: list })
-    });
-    return Boolean(res && res.ok);
-  } catch (e) {
-    return false;
-  }
-}
-
-async function saveSingleManualQuoteToServer(quote) {
-  try {
-    const res = await fetch("/api/manual-quotes", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ quote })
-    });
-    return Boolean(res && res.ok);
-  } catch (e) {
-    return false;
-  }
-}
-
-async function deleteManualQuoteFromServer(id) {
-  try {
-    await fetch("/api/manual-quotes", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id })
-    });
-  } catch (e) {}
-}
-
-let manualQuotesLoadedOnce = false;
-async function loadInitialManualQuotes() {
-  if (!manualQuotesLoadedOnce) {
+function stopManualQuotesSubscription() {
+  if (typeof mqQuotesUnsubscribe === "function") {
     try {
-      const saved = localStorage.getItem("nissa_manual_quotes");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) manualQuotesList = parsed;
-      }
+      mqQuotesUnsubscribe();
     } catch (e) {}
-    manualQuotesLoadedOnce = true;
+    mqQuotesUnsubscribe = null;
   }
+}
 
-  // Sincronizar con servidor local o archivo manual-quotes.json si existe
-  const isLocalServer = typeof window !== "undefined" && (
-    window.location.hostname === "localhost" ||
-    window.location.hostname === "127.0.0.1" ||
-    window.location.hostname.endsWith(".run.app")
-  );
-  try {
-    const endpoint = isLocalServer ? `/api/manual-quotes?nc=${Date.now()}` : `./manual-quotes.json?nc=${Date.now()}`;
-    const res = await fetch(endpoint, { cache: "no-store" });
-    if (res.ok) {
-      const data = await res.json();
-      const serverList = Array.isArray(data) ? data : (Array.isArray(data && data.quotes) ? data.quotes : null);
-      if (Array.isArray(serverList) && serverList.length > 0) {
-        // Mezclar priorizando respuestas de clientes aceptadas desde el servidor
-        const byId = new Map();
-        manualQuotesList.forEach(q => byId.set(String(q.id), q));
-        serverList.forEach(sq => {
-          const existing = byId.get(String(sq.id));
-          if (!existing) {
-            byId.set(String(sq.id), sq);
-          } else {
-            const merged = { ...existing, ...sq };
-            if (existing.clientAcceptance && !sq.clientAcceptance) {
-              merged.clientAcceptance = existing.clientAcceptance;
-              merged.status = existing.status;
-            }
-            byId.set(String(sq.id), merged);
-          }
-        });
-        manualQuotesList = Array.from(byId.values()).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-        persistManualQuotesLocal();
+function loadQuoteSubmissionIfNeeded(quoteId, force = false) {
+  const key = String(quoteId);
+  const current = quoteSubmissionsCache.get(key);
+  if (!force && current && (current.loading || current.loaded)) return;
+
+  quoteSubmissionsCache.set(key, {
+    loading: true,
+    loaded: false,
+    data: current ? current.data : null,
+    error: "",
+  });
+
+  getQuoteSubmission(key)
+    .then((data) => {
+      quoteSubmissionsCache.set(key, {
+        loading: false,
+        loaded: true,
+        data,
+        error: "",
+      });
+      if (activeAdminSection === "presupuestos") {
+        updateManualQuotesListDomOnly();
+      }
+    })
+    .catch(() => {
+      quoteSubmissionsCache.set(key, {
+        loading: false,
+        loaded: true,
+        data: null,
+        error: "No se pudieron cargar los datos del cliente.",
+      });
+      if (activeAdminSection === "presupuestos") {
+        updateManualQuotesListDomOnly();
+      }
+    });
+}
+
+function startManualQuotesSubscription() {
+  if (mqQuotesUnsubscribe || !mqAuthUser) return;
+  mqQuotesUnsubscribe = subscribeManualQuotes(
+    (items) => {
+      manualQuotesList = Array.isArray(items) ? items : [];
+      manualQuotesList.forEach((q) => {
+        if (q.status !== "pendiente" || expandedManualQuotes.has(String(q.id))) {
+          loadQuoteSubmissionIfNeeded(q.id);
+        }
+      });
+      if (activeAdminSection === "presupuestos") {
+        updateManualQuotesListDomOnly();
+      }
+    },
+    (err) => {
+      const msg = err && err.message ? err.message : "No se pudieron sincronizar los presupuestos.";
+      if (!msg.startsWith("{")) {
+        showAlert(`⚠️ ${msg}`);
       }
     }
-  } catch (e) {}
+  );
+}
 
-  // Verificar si llegó un link de aceptación desde WhatsApp (?ordenAceptada=...)
-  if (typeof window !== "undefined" && window.location && window.location.search) {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const imp = params.get("ordenAceptada");
-      if (imp) {
-        const ok = applyImportedQuoteObject(decodePayloadBase64Url(imp));
-        if (ok) {
-          if (window.history && window.history.replaceState) {
-            window.history.replaceState({}, "", window.location.pathname);
-          }
-          switchAdminSection("presupuestos");
-          showAlert("✓ ¡Orden aceptada por el cliente importada con sus datos y clave/patrón!");
-          return;
-        }
+function loadInitialManualQuotes() {
+  if (!mqAuthUnsubscribe) {
+    mqAuthUnsubscribe = subscribeAdminAuth((user) => {
+      mqAuthReady = true;
+      mqAuthUser = isAuthorizedAdminUser(user) ? user : null;
+      if (mqAuthUser) {
+        mqAuthError = "";
+        startManualQuotesSubscription();
+      } else {
+        stopManualQuotesSubscription();
+        manualQuotesList = [];
+        quoteSubmissionsCache.clear();
       }
-    } catch (e) {}
+      if (activeAdminSection === "presupuestos") {
+        renderPresupuestosSection();
+      }
+    });
+  } else if (mqAuthUser && !mqQuotesUnsubscribe) {
+    startManualQuotesSubscription();
   }
+}
 
-  if (activeAdminSection === "presupuestos") {
+async function handleMqGoogleSignIn() {
+  if (mqAuthBusy) return;
+  mqAuthBusy = true;
+  mqAuthError = "";
+  renderPresupuestosSection();
+  try {
+    const user = await signInAdminWithGoogle();
+    mqAuthUser = user;
+    startManualQuotesSubscription();
+    showAlert("✓ Cuenta Google conectada para presupuestos a mano.");
+  } catch (err) {
+    mqAuthError = err instanceof Error ? err.message : "No se pudo iniciar sesión con Google.";
+    showAlert(`⚠️ ${mqAuthError}`);
+  } finally {
+    mqAuthBusy = false;
     renderPresupuestosSection();
   }
 }
 
-function getNextQuoteCode() {
-  const num = manualQuotesList.length + 1;
-  return `PRES-${String(num).padStart(3, "0")}`;
+async function handleMqGoogleSignOut() {
+  try {
+    stopManualQuotesSubscription();
+    await signOutAdminGoogle();
+    mqAuthUser = null;
+    manualQuotesList = [];
+    quoteSubmissionsCache.clear();
+    lastGeneratedQuoteId = null;
+    lastGeneratedQuoteObj = null;
+    renderPresupuestosSection();
+    showAlert("Sesión de Google cerrada.");
+  } catch (err) {
+    showAlert("⚠️ No se pudo cerrar la sesión de Google.");
+  }
 }
 
-function getManualQuoteStatusLabel(status) {
-  switch (status) {
-    case "aceptado": return "✓ Aceptado";
-    case "reparando": return "🔧 En reparación";
-    case "listo": return "📱 Listo para retirar";
-    case "entregado": return "✓ Entregado";
-    default: return "⏳ Pendiente";
-  }
+function syncManualQuoteFormDraft() {
+  const brandEl = document.getElementById("mq-brand");
+  const modelEl = document.getElementById("mq-model");
+  const workEl = document.getElementById("mq-work");
+  const diagEl = document.getElementById("mq-diagnosis");
+  const priceEl = document.getElementById("mq-price");
+  const currEl = document.getElementById("mq-currency");
+  const warrEl = document.getElementById("mq-warranty");
+  const timeEl = document.getElementById("mq-time");
+  const notesEl = document.getElementById("mq-notes");
+  const accessEl = document.getElementById("mq-require-access");
+
+  if (!modelEl) return;
+  mqFormDraft = {
+    deviceBrand: brandEl ? brandEl.value : mqFormDraft.deviceBrand,
+    deviceModel: modelEl.value,
+    repairTitle: workEl ? workEl.value : mqFormDraft.repairTitle,
+    diagnosis: diagEl ? diagEl.value : mqFormDraft.diagnosis,
+    estimatedPrice: priceEl ? priceEl.value : mqFormDraft.estimatedPrice,
+    currency: currEl ? currEl.value : mqFormDraft.currency,
+    warrantyText: warrEl ? warrEl.value : mqFormDraft.warrantyText,
+    estimatedTime: timeEl ? timeEl.value : mqFormDraft.estimatedTime,
+    notesForClient: notesEl ? notesEl.value : mqFormDraft.notesForClient,
+    requireDeviceAccess: accessEl ? Boolean(accessEl.checked) : mqFormDraft.requireDeviceAccess,
+  };
 }
 
 function renderPatternSvgMarkup(pattern) {
   if (!Array.isArray(pattern) || pattern.length === 0) return "";
+  // Indices 0..8 matching src/presupuestoPage.ts
   const coords = {
-    1: [20, 20], 2: [48, 20], 3: [76, 20],
-    4: [20, 48], 5: [48, 48], 6: [76, 48],
-    7: [20, 76], 8: [48, 76], 9: [76, 76]
+    0: [20, 20], 1: [54, 20], 2: [88, 20],
+    3: [20, 54], 4: [54, 54], 5: [88, 54],
+    6: [20, 88], 7: [54, 88], 8: [88, 88],
   };
-  const points = pattern
-    .map(n => coords[Number(n)])
-    .filter(Boolean)
-    .map(c => `${c[0]},${c[1]}`)
-    .join(" ");
 
-  const first = Number(pattern[0]);
-  const last = Number(pattern[pattern.length - 1]);
+  const normalized = pattern.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 8);
+  if (normalized.length === 0) return "";
 
-  let dotsSvg = "";
-  for (let d = 1; d <= 9; d++) {
-    const [cx, cy] = coords[d];
-    const idx = pattern.indexOf(d);
-    const active = idx !== -1;
-    const isStart = d === first;
-    const isEnd = d === last && pattern.length > 1;
-    const fill = isStart ? "#16a34a" : (isEnd ? "#0f172a" : (active ? "#0284c7" : "#cbd5e1"));
-    const r = active ? 6 : 4;
-    dotsSvg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" />`;
-    if (isStart) {
-      dotsSvg += `<circle cx="${cx}" cy="${cy}" r="10" fill="none" stroke="#16a34a" stroke-width="1.8" opacity="0.55" />`;
+  const lines = [];
+  for (let i = 0; i < normalized.length - 1; i++) {
+    const a = coords[normalized[i]];
+    const b = coords[normalized[i + 1]];
+    if (a && b) {
+      lines.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#0284c7" stroke-width="3.5" stroke-linecap="round" />`);
     }
   }
 
+  const first = normalized[0];
+  const last = normalized[normalized.length - 1];
+
+  let dotsSvg = "";
+  for (let d = 0; d <= 8; d++) {
+    const [cx, cy] = coords[d];
+    const orderIdx = normalized.indexOf(d);
+    const active = orderIdx !== -1;
+    const isStart = d === first;
+    const isEnd = d === last && normalized.length > 1;
+    const fill = isStart ? "#16a34a" : (isEnd ? "#0f172a" : (active ? "#0284c7" : "#cbd5e1"));
+    const r = active ? 8 : 4;
+    dotsSvg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" />`;
+    if (isStart) {
+      dotsSvg += `<circle cx="${cx}" cy="${cy}" r="12" fill="none" stroke="#16a34a" stroke-width="1.8" opacity="0.55" />`;
+    }
+    if (active) {
+      dotsSvg += `<text x="${cx}" y="${cy + 3.5}" text-anchor="middle" font-size="9" font-weight="800" fill="#ffffff">${orderIdx + 1}</text>`;
+    }
+  }
+
+  const humanSeq = normalized.map((n) => n + 1).join(" → ");
   return `
-    <svg class="mq-pattern-svg" viewBox="0 0 96 96" aria-label="Patrón de desbloqueo ${pattern.join("-")}">
-      ${points ? `<polyline points="${points}" fill="none" stroke="#0284c7" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />` : ""}
+    <svg class="mq-pattern-svg" viewBox="0 0 108 108" aria-label="Patrón de desbloqueo ${escapeHtml(humanSeq)}">
+      ${lines.join("")}
       ${dotsSvg}
     </svg>
   `;
 }
 
 function startNewManualQuote() {
-  editingManualQuoteId = null;
-  lastGeneratedQuoteId = null;
+  mqFormDraft = {
+    deviceBrand: "",
+    deviceModel: "",
+    repairTitle: "",
+    diagnosis: "",
+    estimatedPrice: "",
+    currency: "ARS",
+    warrantyText: "30 días de garantía",
+    estimatedTime: "",
+    notesForClient: "",
+    requireDeviceAccess: true,
+  };
   renderPresupuestosSection();
-  const input = document.getElementById("mq-device");
+  const input = document.getElementById("mq-brand") || document.getElementById("mq-model");
   if (input) input.focus();
 }
 
-function editManualQuote(id) {
-  editingManualQuoteId = id;
-  lastGeneratedQuoteId = id;
-  renderPresupuestosSection();
-  const input = document.getElementById("mq-device");
-  if (input) input.focus();
-}
-
-function handleSaveManualQuote(e) {
+async function handleSaveManualQuote(e) {
   if (e) e.preventDefault();
-  const device = (document.getElementById("mq-device")?.value || "").trim();
-  const issue = (document.getElementById("mq-issue")?.value || "").trim();
-  const work = (document.getElementById("mq-work")?.value || "").trim();
-  const price = Math.max(0, Number(document.getElementById("mq-price")?.value || 0));
-  const deposit = Math.max(0, Number(document.getElementById("mq-deposit")?.value || 0));
-  const warranty = (document.getElementById("mq-warranty")?.value || "").trim() || "30 días de garantía";
-  const estimatedTime = (document.getElementById("mq-time")?.value || "").trim();
-  const clientName = (document.getElementById("mq-client-name")?.value || "").trim();
-  const clientPhone = (document.getElementById("mq-client-phone")?.value || "").trim();
-  const notes = (document.getElementById("mq-notes")?.value || "").trim();
+  if (mqSubmitting) return;
+  syncManualQuoteFormDraft();
 
-  if (!device || !work || !price) {
-    showAlert("⚠️ Completá al menos el equipo, el trabajo a realizar y el precio.");
+  const deviceBrand = String(mqFormDraft.deviceBrand || "").trim();
+  const deviceModel = String(mqFormDraft.deviceModel || "").trim();
+  const repairTitle = String(mqFormDraft.repairTitle || "").trim();
+  const diagnosis = String(mqFormDraft.diagnosis || "").trim();
+  const priceNum = Number(mqFormDraft.estimatedPrice);
+  const currency = mqFormDraft.currency === "USD" ? "USD" : "ARS";
+  const warrantyText = String(mqFormDraft.warrantyText || "").trim();
+  const estimatedTime = String(mqFormDraft.estimatedTime || "").trim();
+  const notesForClient = String(mqFormDraft.notesForClient || "").trim();
+  const requireDeviceAccess = Boolean(mqFormDraft.requireDeviceAccess);
+
+  if (!deviceModel || !repairTitle || Number.isNaN(priceNum) || priceNum <= 0) {
+    showAlert("⚠️ Completá modelo del celular, trabajo a realizar y un precio válido.");
     return;
   }
 
-  let savedQuote = null;
-  if (editingManualQuoteId) {
-    const idx = manualQuotesList.findIndex(q => String(q.id) === String(editingManualQuoteId));
-    if (idx >= 0) {
-      manualQuotesList[idx] = {
-        ...manualQuotesList[idx],
-        device,
-        issue,
-        work,
-        price,
-        deposit,
-        warranty,
-        estimatedTime,
-        clientName,
-        clientPhone,
-        notes,
-        updatedAt: new Date().toISOString()
-      };
-      savedQuote = manualQuotesList[idx];
-    }
-  }
-
-  if (!savedQuote) {
-    const id = `mq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    savedQuote = {
-      id,
-      code: getNextQuoteCode(),
-      status: "pendiente",
-      createdAt: new Date().toISOString(),
-      device,
-      issue,
-      work,
-      price,
-      deposit,
-      warranty,
-      estimatedTime,
-      clientName,
-      clientPhone,
-      notes,
-      clientAcceptance: null
-    };
-    manualQuotesList.unshift(savedQuote);
-  }
-
-  lastGeneratedQuoteId = savedQuote.id;
-  editingManualQuoteId = savedQuote.id;
-  expandedManualQuotes.add(String(savedQuote.id));
-  persistManualQuotesLocal();
-  localStorage.setItem("nissa_manual_quotes_dirty", "1");
-  saveSingleManualQuoteToServer(savedQuote);
-
+  mqSubmitting = true;
   renderPresupuestosSection();
-  showAlert(`✓ Presupuesto ${savedQuote.code} listo. Copiá el link o envialo por WhatsApp al cliente.`);
+
+  try {
+    const created = await createManualQuote({
+      deviceBrand,
+      deviceModel,
+      repairTitle,
+      diagnosis,
+      estimatedPrice: priceNum,
+      currency,
+      warrantyText,
+      estimatedTime,
+      notesForClient,
+      requireDeviceAccess,
+    });
+
+    lastGeneratedQuoteId = created.id;
+    lastGeneratedQuoteObj = created;
+    expandedManualQuotes.add(String(created.id));
+    mqFormDraft = {
+      deviceBrand: "",
+      deviceModel: "",
+      repairTitle: "",
+      diagnosis: "",
+      estimatedPrice: "",
+      currency: "ARS",
+      warrantyText: "30 días de garantía",
+      estimatedTime: "",
+      notesForClient: "",
+      requireDeviceAccess: true,
+    };
+    showAlert(`✓ Presupuesto ${created.quoteNumber} creado. Copiá el link o envialo por WhatsApp.`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "No se pudo guardar el presupuesto.";
+    showAlert(`⚠️ ${msg.startsWith("{") ? "Error de permisos al guardar el presupuesto." : msg}`);
+  } finally {
+    mqSubmitting = false;
+    renderPresupuestosSection();
+  }
 }
 
 function copyManualQuoteLink(id) {
-  const q = manualQuotesList.find(item => String(item.id) === String(id));
-  if (!q) return;
-  const link = buildManualQuoteShareUrl(q);
+  const link = buildManualQuoteShareUrl(id);
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(link).then(() => {
-      showAlert(`✓ Link del presupuesto ${q.code} copiado al portapapeles.`);
+      showAlert("✓ Link del presupuesto copiado al portapapeles.");
     }).catch(() => {
       showAlert("Link generado: " + link);
     });
@@ -6546,48 +6688,48 @@ function copyManualQuoteLink(id) {
   }
 }
 
-function getManualQuoteWhatsAppHref(id) {
-  const q = manualQuotesList.find(item => String(item.id) === String(id));
-  if (!q) return "#";
-  const link = buildManualQuoteShareUrl(q);
-  const businessName = (currentSiteConfig && currentSiteConfig.brand && currentSiteConfig.brand.name)
-    || (currentCotizador && currentCotizador.businessName)
-    || "NISSA";
-  const greeting = q.clientName ? `Hola ${q.clientName}! ` : "Hola! ";
-  const text = `${greeting}Te envío el presupuesto N° ${q.code} de *${businessName}* para tu *${q.device}*:\n` +
-    `• Trabajo: ${q.work}\n` +
-    `• Precio total: $${Number(q.price).toLocaleString("es-AR")}\n` +
-    (q.warranty ? `• Garantía: ${q.warranty}\n` : "") +
-    (q.estimatedTime ? `• Demora estimada: ${q.estimatedTime}\n` : "") +
-    `\nIngresá a este link para ver el detalle, aceptar el presupuesto y completar tus datos (y clave/patrón si hace falta para probarlo):\n${link}`;
-  const cleanPhone = String(q.clientPhone || "").replace(/\D/g, "");
-  return cleanPhone
-    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
-    : `https://wa.me/?text=${encodeURIComponent(text)}`;
+function copyQuotePin(val) {
+  if (!val) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(String(val)).then(() => {
+      showAlert("✓ Clave / PIN copiado al portapapeles.");
+    }).catch(() => {});
+  }
 }
 
-function updateManualQuoteStatus(id, newStatus) {
-  const q = manualQuotesList.find(item => String(item.id) === String(id));
-  if (!q) return;
-  q.status = newStatus;
-  persistManualQuotesLocal();
-  localStorage.setItem("nissa_manual_quotes_dirty", "1");
-  saveSingleManualQuoteToServer(q);
-  renderPresupuestosSection();
-  showAlert(`✓ Estado de ${q.code} actualizado a "${getManualQuoteStatusLabel(newStatus)}".`);
+async function handleManualQuoteStatusChange(id, newStatus) {
+  try {
+    await updateManualQuoteStatus(id, newStatus);
+    const info = getManualQuoteStatusInfo(newStatus);
+    showAlert(`✓ Estado actualizado a "${info.label}".`);
+  } catch (err) {
+    showAlert("⚠️ No se pudo actualizar el estado del presupuesto.");
+  }
 }
 
-function deleteManualQuote(id) {
-  const q = manualQuotesList.find(item => String(item.id) === String(id));
-  if (!q) return;
-  manualQuotesList = manualQuotesList.filter(item => String(item.id) !== String(id));
-  if (editingManualQuoteId === id) editingManualQuoteId = null;
-  if (lastGeneratedQuoteId === id) lastGeneratedQuoteId = null;
-  persistManualQuotesLocal();
-  localStorage.setItem("nissa_manual_quotes_dirty", "1");
-  deleteManualQuoteFromServer(id);
-  renderPresupuestosSection();
-  showAlert(`Presupuesto ${q.code} eliminado.`);
+function requestDeleteManualQuote(id) {
+  pendingDeleteQuoteIds.add(String(id));
+  updateManualQuotesListDomOnly();
+}
+
+function cancelDeleteManualQuote(id) {
+  pendingDeleteQuoteIds.delete(String(id));
+  updateManualQuotesListDomOnly();
+}
+
+async function confirmDeleteManualQuote(id) {
+  pendingDeleteQuoteIds.delete(String(id));
+  try {
+    await deleteManualQuoteDoc(id);
+    if (lastGeneratedQuoteId === id) {
+      lastGeneratedQuoteId = null;
+      lastGeneratedQuoteObj = null;
+    }
+    quoteSubmissionsCache.delete(String(id));
+    showAlert("✓ Presupuesto eliminado.");
+  } catch (err) {
+    showAlert("⚠️ No se pudo eliminar el presupuesto.");
+  }
 }
 
 function toggleManualQuoteAccordion(id, cardEl) {
@@ -6598,6 +6740,7 @@ function toggleManualQuoteAccordion(id, cardEl) {
   } else {
     expandedManualQuotes.add(key);
     if (cardEl) cardEl.classList.remove("is-collapsed");
+    loadQuoteSubmissionIfNeeded(key);
   }
 }
 
@@ -6605,399 +6748,346 @@ function toggleQuotePinReveal(id) {
   const key = String(id);
   if (revealedQuotePins.has(key)) revealedQuotePins.delete(key);
   else revealedQuotePins.add(key);
-  renderPresupuestosSection();
+  updateManualQuotesListDomOnly();
 }
 
 function setManualQuoteStatusFilter(status) {
   manualQuoteStatusFilter = status;
-  renderPresupuestosSection();
+  updateManualQuotesListDomOnly();
 }
 
 function handleManualQuoteSearch(val) {
   manualQuoteSearchTerm = String(val || "").trim().toLowerCase();
-  renderPresupuestosSection();
+  updateManualQuotesListDomOnly();
 }
 
-function openImportQuoteModal() {
-  const modal = document.getElementById("modal-import-quote-response");
-  const ta = document.getElementById("import-quote-raw");
-  if (ta) ta.value = "";
-  if (modal) modal.style.display = "flex";
-}
+function buildQuotesListMarkup() {
+  const filtered = manualQuotesList.filter((q) => {
+    if (manualQuoteStatusFilter !== "todos" && q.status !== manualQuoteStatusFilter) return false;
+    if (!manualQuoteSearchTerm) return true;
+    const subEntry = quoteSubmissionsCache.get(String(q.id));
+    const sub = subEntry && subEntry.data ? subEntry.data : null;
+    const hay = `${q.quoteNumber || ""} ${q.deviceBrand || ""} ${q.deviceModel || ""} ${q.repairTitle || ""} ${sub?.customerName || ""} ${sub?.customerPhone || ""}`.toLowerCase();
+    return hay.includes(manualQuoteSearchTerm);
+  });
 
-function closeImportQuoteModal() {
-  const modal = document.getElementById("modal-import-quote-response");
-  if (modal) modal.style.display = "none";
-}
-
-function applyImportedQuoteObject(payload) {
-  if (!payload || typeof payload !== "object" || !payload.id) return false;
-  const acceptance = payload.acceptance || payload.clientAcceptance || {
-    clientName: payload.cn || payload.clientName || "Cliente",
-    clientPhone: payload.cp || payload.clientPhone || "",
-    clientDni: payload.dni || "",
-    lockType: payload.lt || "none",
-    pin: payload.pin || "",
-    pattern: Array.isArray(payload.pat) ? payload.pat : [],
-    accessories: Array.isArray(payload.acc) ? payload.acc : [],
-    clientNotes: payload.cnotes || "",
-    acceptedAt: payload.at || new Date().toISOString()
-  };
-
-  const idx = manualQuotesList.findIndex(q => String(q.id) === String(payload.id));
-  if (idx >= 0) {
-    manualQuotesList[idx] = {
-      ...manualQuotesList[idx],
-      status: "aceptado",
-      clientName: acceptance.clientName || manualQuotesList[idx].clientName,
-      clientPhone: acceptance.clientPhone || manualQuotesList[idx].clientPhone,
-      clientAcceptance: acceptance,
-      acceptedAt: acceptance.acceptedAt || new Date().toISOString()
+  if (filtered.length === 0) {
+    return {
+      count: 0,
+      html: `<div class="empty-state" style="padding: 28px 16px; margin: 10px 0;">
+        <h3>${manualQuotesList.length === 0 ? "Todavía no creaste presupuestos a mano" : "Sin coincidencias"}</h3>
+        <p>${manualQuotesList.length === 0 ? "Completá el formulario de la izquierda para generar tu primer link compartible." : "Probá cambiando el filtro o el texto de búsqueda."}</p>
+      </div>`,
     };
-    saveSingleManualQuoteToServer(manualQuotesList[idx]);
-  } else {
-    const newQ = {
-      id: payload.id,
-      code: payload.c || payload.code || getNextQuoteCode(),
-      status: "aceptado",
-      createdAt: payload.dt || new Date().toISOString(),
-      acceptedAt: acceptance.acceptedAt || new Date().toISOString(),
-      device: payload.d || payload.device || "Celular",
-      issue: payload.i || "",
-      work: payload.w || payload.work || "Reparación",
-      price: Number(payload.p || payload.price || 0),
-      deposit: Number(payload.dp || 0),
-      warranty: payload.g || "30 días de garantía",
-      estimatedTime: payload.t || "",
-      notes: payload.n || "",
-      clientName: acceptance.clientName || "",
-      clientPhone: acceptance.clientPhone || "",
-      clientAcceptance: acceptance
-    };
-    manualQuotesList.unshift(newQ);
-    saveSingleManualQuoteToServer(newQ);
-  }
-  expandedManualQuotes.add(String(payload.id));
-  persistManualQuotesLocal();
-  localStorage.setItem("nissa_manual_quotes_dirty", "1");
-  return true;
-}
-
-function handleImportQuoteResponse(e) {
-  if (e) e.preventDefault();
-  const raw = (document.getElementById("import-quote-raw")?.value || "").trim();
-  if (!raw) {
-    showAlert("⚠️ Pegá el link de comprobante o el mensaje recibido del cliente.");
-    return;
   }
 
-  // 1. Intentar extraer parámetro ordenAceptada= de link o token directo
-  let imported = false;
-  const linkMatch = raw.match(/ordenAceptada=([A-Za-z0-9_-]+)/);
-  if (linkMatch && linkMatch[1]) {
-    try {
-      const obj = decodePayloadBase64Url(linkMatch[1]);
-      imported = applyImportedQuoteObject(obj);
-    } catch (err) {}
-  } else if (/^[A-Za-z0-9_-]{24,}$/.test(raw)) {
-    try {
-      const obj = decodePayloadBase64Url(raw);
-      imported = applyImportedQuoteObject(obj);
-    } catch (err) {}
-  }
+  const cardsHtml = filtered.map((q) => {
+    const id = String(q.id);
+    const isExpanded = expandedManualQuotes.has(id);
+    const st = getManualQuoteStatusInfo(q.status);
+    const fullModel = [q.deviceBrand, q.deviceModel].filter(Boolean).join(" ");
+    const dateStr = formatFirestoreDate(q.createdAt);
+    const qLink = buildManualQuotePreviewUrl(id);
+    const qWa = getQuoteWhatsAppHref(q);
+    const pinRevealed = revealedQuotePins.has(id);
+    const isConfirmingDelete = pendingDeleteQuoteIds.has(id);
 
-  // 2. Fallback: parsear texto plano de WhatsApp
-  if (!imported) {
-    const codeMatch = raw.match(/PRES-\d+/i);
-    const nameMatch = raw.match(/Cliente:\s*(.+)/i);
-    const phoneMatch = raw.match(/Tel[eé]fono:\s*(.+)/i);
-    const dniMatch = raw.match(/DNI:\s*(.+)/i);
-    const patMatch = raw.match(/Patr[oó]n:\s*([1-9](?:\s*[→>-]\s*[1-9])+)/i);
-    const pinMatch = raw.match(/Clave\s*\/\s*PIN:\s*(.+)/i);
-    const deviceMatch = raw.match(/Equipo:\s*(.+)/i);
-    const priceMatch = raw.match(/Total:\s*\$?\s*([\d.,]+)/i);
+    const subEntry = quoteSubmissionsCache.get(id);
+    const sub = subEntry && subEntry.data ? subEntry.data : null;
+    const subLoading = Boolean(subEntry && subEntry.loading);
 
-    if (codeMatch || nameMatch) {
-      const targetCode = codeMatch ? codeMatch[0].toUpperCase() : null;
-      const existing = targetCode ? manualQuotesList.find(q => String(q.code).toUpperCase() === targetCode) : null;
-      const patternArr = patMatch ? patMatch[1].match(/[1-9]/g).map(Number) : [];
-      const pinVal = pinMatch ? pinMatch[1].trim() : "";
-      const lockType = patternArr.length > 0 ? "pattern" : (pinVal ? "pin" : "none");
-      const acceptance = {
-        clientName: nameMatch ? nameMatch[1].trim() : (existing?.clientName || "Cliente"),
-        clientPhone: phoneMatch ? phoneMatch[1].trim() : (existing?.clientPhone || ""),
-        clientDni: dniMatch ? dniMatch[1].trim() : "",
-        lockType,
-        pin: pinVal,
-        pattern: patternArr,
-        accessories: [],
-        clientNotes: "",
-        acceptedAt: new Date().toISOString()
-      };
-      if (existing) {
-        existing.status = "aceptado";
-        existing.clientName = acceptance.clientName;
-        existing.clientPhone = acceptance.clientPhone;
-        existing.clientAcceptance = acceptance;
-        existing.acceptedAt = acceptance.acceptedAt;
-        expandedManualQuotes.add(String(existing.id));
-        saveSingleManualQuoteToServer(existing);
-      } else {
-        const id = `mq_${Date.now().toString(36)}`;
-        const created = {
-          id,
-          code: targetCode || getNextQuoteCode(),
-          status: "aceptado",
-          createdAt: new Date().toISOString(),
-          acceptedAt: acceptance.acceptedAt,
-          device: deviceMatch ? deviceMatch[1].trim() : "Celular",
-          issue: "",
-          work: "Reparación aceptada",
-          price: priceMatch ? Number(priceMatch[1].replace(/\./g, "").replace(/,/g, "")) || 0 : 0,
-          deposit: 0,
-          warranty: "30 días de garantía",
-          estimatedTime: "",
-          notes: "",
-          clientName: acceptance.clientName,
-          clientPhone: acceptance.clientPhone,
-          clientAcceptance: acceptance
-        };
-        manualQuotesList.unshift(created);
-        expandedManualQuotes.add(String(id));
-        saveSingleManualQuoteToServer(created);
+    let clientBlockHtml = `<p style="font-size:12.5px; color:#64748b; margin:0;">El cliente aún no aceptó el presupuesto ni cargó sus datos.</p>`;
+    if (subLoading && !sub) {
+      clientBlockHtml = `<p style="font-size:12.5px; color:#64748b; margin:0;">Cargando datos del cliente...</p>`;
+    } else if (sub) {
+      let lockDetailHtml = `<span style="font-size:12.5px; color:#475569;">Sin clave / equipo desbloqueado</span>`;
+      if (sub.unlockMethod === "pattern" && Array.isArray(sub.unlockPattern) && sub.unlockPattern.length > 0) {
+        const humanSeq = sub.unlockPattern.map((n) => Number(n) + 1).join(" → ");
+        lockDetailHtml = `
+          <div>
+            <div style="font-size:12.5px; font-weight:800; color:#0f172a; font-variant-numeric:tabular-nums;">Patrón: ${escapeHtml(humanSeq)}</div>
+            <div class="mq-pattern-preview-wrap">
+              ${renderPatternSvgMarkup(sub.unlockPattern)}
+              <span style="font-size:11.5px; color:#64748b; line-height:1.4;">Círculo verde = punto 1 (inicio).<br>Seguí los números en orden.</span>
+            </div>
+          </div>
+        `;
+      } else if ((sub.unlockMethod === "pin" || sub.unlockMethod === "password") && sub.unlockCode) {
+        const safeCode = escapeHtml(sub.unlockCode);
+        const masked = "•".repeat(Math.min(Math.max(String(sub.unlockCode).length, 4), 10));
+        lockDetailHtml = `
+          <div class="mq-pin-code-box">
+            <span style="font-size:11.5px; font-weight:700; color:#475569;">${sub.unlockMethod === "pin" ? "PIN:" : "Clave:"}</span>
+            <span class="mq-pin-value">${pinRevealed ? safeCode : masked}</span>
+            <button type="button" class="btn btn-xs btn-outline" onclick="toggleQuotePinReveal('${escapeHtml(id)}')">${pinRevealed ? "Ocultar" : "Ver"}</button>
+            <button type="button" class="btn btn-xs btn-secondary" onclick="copyQuotePin('${safeCode}')">📋 Copiar</button>
+          </div>
+        `;
       }
-      persistManualQuotesLocal();
-      localStorage.setItem("nissa_manual_quotes_dirty", "1");
-      imported = true;
-    }
-  }
 
-  if (!imported) {
-    showAlert("⚠️ No se pudo reconocer la orden en el texto pegado. Pegá el link completo o el mensaje de WhatsApp.");
+      const replyWa = getClientReplyWhatsAppHref(sub, q);
+      const submittedAtStr = formatFirestoreDateTime(sub.submittedAt);
+
+      clientBlockHtml = `
+        <div class="mq-kv"><span>Cliente</span><strong>${escapeHtml(sub.customerName || "-")}</strong></div>
+        <div class="mq-kv">
+          <span>Teléfono</span>
+          <strong>
+            ${replyWa
+              ? `<a href="${escapeHtml(replyWa)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1; text-decoration:underline;">${escapeHtml(sub.customerPhone)}</a>`
+              : escapeHtml(sub.customerPhone || "-")}
+          </strong>
+        </div>
+        ${sub.customerDni ? `<div class="mq-kv"><span>DNI</span><strong>${escapeHtml(sub.customerDni)}</strong></div>` : ""}
+        ${sub.deviceColorOrImei ? `<div class="mq-kv"><span>Color / Detalle</span><strong>${escapeHtml(sub.deviceColorOrImei)}</strong></div>` : ""}
+        ${sub.customerNotes ? `<div class="mq-kv"><span>Notas</span><strong>${escapeHtml(sub.customerNotes)}</strong></div>` : ""}
+        ${submittedAtStr ? `<div class="mq-kv"><span>Confirmado</span><strong>${escapeHtml(submittedAtStr)}</strong></div>` : ""}
+        <div class="mq-unlock-box">
+          <div style="font-size:11.5px; font-weight:700; color:#475569; margin-bottom:4px;">Desbloqueo del equipo:</div>
+          ${lockDetailHtml}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="model-card model-accordion ${isExpanded ? "" : "is-collapsed"}" data-mq-id="${escapeHtml(id)}">
+        <div class="model-card-header" onclick="toggleManualQuoteAccordion('${escapeHtml(id)}', this.parentElement)">
+          <div>
+            <div class="model-title">
+              <span class="model-accordion-chevron" aria-hidden="true">▸</span>
+              <span>${escapeHtml(q.quoteNumber || id)} · ${escapeHtml(fullModel)}</span>
+            </div>
+            <div class="mq-card-header-meta">
+              <span class="mq-status-text ${st.cls}">${st.icon} ${escapeHtml(st.label)}</span>
+              <span aria-hidden="true">·</span>
+              <strong>${escapeHtml(formatQuotePrice(q.estimatedPrice, q.currency))}</strong>
+              ${sub && sub.customerName ? `<span aria-hidden="true">·</span><span>${escapeHtml(sub.customerName)}</span>` : ""}
+              ${dateStr ? `<span aria-hidden="true">·</span><span>${escapeHtml(dateStr)}</span>` : ""}
+            </div>
+          </div>
+          <div class="model-actions" onclick="event.stopPropagation()">
+            <button type="button" class="btn btn-xs btn-outline" onclick="copyManualQuoteLink('${escapeHtml(id)}')">📋 Link</button>
+            <a href="${escapeHtml(qWa)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-success" style="text-decoration:none;">💬 WhatsApp</a>
+          </div>
+        </div>
+
+        <div class="model-accordion-body">
+          <div class="mq-detail-grid">
+            <div class="mq-detail-block">
+              <h4>Detalle técnico</h4>
+              <div class="mq-kv"><span>Equipo</span><strong>${escapeHtml(fullModel)}</strong></div>
+              <div class="mq-kv"><span>Trabajo</span><strong>${escapeHtml(q.repairTitle)}</strong></div>
+              ${q.diagnosis ? `<div class="mq-kv"><span>Diagnóstico</span><strong>${escapeHtml(q.diagnosis)}</strong></div>` : ""}
+              <div class="mq-kv"><span>Precio</span><strong>${escapeHtml(formatQuotePrice(q.estimatedPrice, q.currency))}</strong></div>
+              ${q.warrantyText ? `<div class="mq-kv"><span>Garantía</span><strong>${escapeHtml(q.warrantyText)}</strong></div>` : ""}
+              ${q.estimatedTime ? `<div class="mq-kv"><span>Demora</span><strong>${escapeHtml(q.estimatedTime)}</strong></div>` : ""}
+              ${q.notesForClient ? `<div class="mq-kv"><span>Obs. taller</span><strong>${escapeHtml(q.notesForClient)}</strong></div>` : ""}
+              <div class="mq-kv"><span>Pide clave/patrón</span><strong>${q.requireDeviceAccess !== false ? "Sí" : "No"}</strong></div>
+            </div>
+
+            <div class="mq-detail-block">
+              <h4>Datos del cliente y desbloqueo</h4>
+              ${clientBlockHtml}
+            </div>
+          </div>
+
+          <div class="mq-card-footer-actions">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <label style="font-size:12px; font-weight:700; color:#475569;">Estado:</label>
+              <select style="width:auto; padding:5px 10px; font-size:12.5px;" onchange="handleManualQuoteStatusChange('${escapeHtml(id)}', this.value)">
+                <option value="pendiente" ${q.status === "pendiente" ? "selected" : ""}>⏳ Pendiente</option>
+                <option value="aceptado" ${q.status === "aceptado" ? "selected" : ""}>✓ Aceptado</option>
+                <option value="en_reparacion" ${q.status === "en_reparacion" ? "selected" : ""}>🔧 En reparación</option>
+                <option value="listo" ${q.status === "listo" ? "selected" : ""}>✅ Listo para retirar</option>
+                <option value="cancelado" ${q.status === "cancelado" ? "selected" : ""}>✕ Cancelado</option>
+              </select>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <a href="${escapeHtml(qLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-secondary" style="text-decoration:none;">👁️ Vista cliente</a>
+              ${isConfirmingDelete
+                ? `<span style="font-size:12px; font-weight:700; color:#dc2626;">¿Eliminar?</span>
+                   <button type="button" class="btn btn-xs btn-danger" onclick="confirmDeleteManualQuote('${escapeHtml(id)}')">Sí, borrar</button>
+                   <button type="button" class="btn btn-xs btn-secondary" onclick="cancelDeleteManualQuote('${escapeHtml(id)}')">No</button>`
+                : `<button type="button" class="btn btn-xs btn-danger-ghost" onclick="requestDeleteManualQuote('${escapeHtml(id)}')">🗑️ Eliminar</button>`}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  return { count: filtered.length, html: cardsHtml };
+}
+
+function updateManualQuotesListDomOnly() {
+  const countEl = document.getElementById("mq-list-count-title");
+  const listEl = document.getElementById("mq-quotes-list");
+  const tabsEl = document.getElementById("mq-status-tabs");
+  if (!listEl) {
+    renderPresupuestosSection();
     return;
   }
 
-  closeImportQuoteModal();
-  renderPresupuestosSection();
-  showAlert("✓ Respuesta del cliente importada y guardada.");
+  const { count, html } = buildQuotesListMarkup();
+  if (countEl) countEl.textContent = `Presupuestos guardados (${count})`;
+  listEl.innerHTML = html;
+
+  if (tabsEl) {
+    const buttons = tabsEl.querySelectorAll(".mq-status-tab");
+    buttons.forEach((btn) => {
+      const st = btn.getAttribute("data-status");
+      btn.classList.toggle("active", st === manualQuoteStatusFilter);
+    });
+  }
 }
 
 function renderPresupuestosSection() {
   const container = document.getElementById("presupuestos-content-area");
   if (!container) return;
 
-  const editingQuote = editingManualQuoteId
-    ? manualQuotesList.find(q => String(q.id) === String(editingManualQuoteId))
-    : null;
+  if (!mqAuthReady) {
+    container.innerHTML = `
+      <div class="mq-auth-gate">
+        <h3>Verificando conexión...</h3>
+        <p>Cargando el sistema seguro de presupuestos en la nube.</p>
+      </div>
+    `;
+    return;
+  }
+
+  if (!mqAuthUser) {
+    container.innerHTML = `
+      <div class="mq-auth-gate">
+        <h3>🔐 Conectá tu cuenta Google de administrador</h3>
+        <p>
+          Los datos de los clientes, claves PIN y patrones de desbloqueo se guardan cifrados en la nube para que los recibas al instante en cualquier dispositivo.<br><br>
+          Iniciá sesión con <strong>${escapeHtml(ADMIN_EMAIL)}</strong> para crear y ver presupuestos a mano.
+        </p>
+        ${mqAuthError ? `<div class="error-msg" style="margin-bottom:14px;">⚠️ ${escapeHtml(mqAuthError)}</div>` : ""}
+        <button type="button" class="btn btn-primary" onclick="handleMqGoogleSignIn()" ${mqAuthBusy ? "disabled" : ""}>
+          ${mqAuthBusy ? "Conectando con Google..." : "🔑 Conectar con Google"}
+        </button>
+      </div>
+    `;
+    return;
+  }
+
   const activeShareQuote = lastGeneratedQuoteId
-    ? manualQuotesList.find(q => String(q.id) === String(lastGeneratedQuoteId))
-    : editingQuote;
-
-  const filtered = manualQuotesList.filter(q => {
-    if (manualQuoteStatusFilter !== "todos" && q.status !== manualQuoteStatusFilter) return false;
-    if (!manualQuoteSearchTerm) return true;
-    const hay = `${q.code} ${q.device} ${q.work} ${q.clientName || ""} ${(q.clientAcceptance && q.clientAcceptance.clientName) || ""} ${q.clientPhone || ""}`.toLowerCase();
-    return hay.includes(manualQuoteSearchTerm);
-  });
-
-  const shareUrl = activeShareQuote ? buildManualQuoteShareUrl(activeShareQuote) : "";
-  const waHref = activeShareQuote ? getManualQuoteWhatsAppHref(activeShareQuote.id) : "#";
-
-  const listHtml = filtered.length === 0
-    ? `<div class="empty-state" style="padding: 28px 16px;">
-         <h3>${manualQuotesList.length === 0 ? "Todavía no creaste presupuestos a mano" : "Sin coincidencias"}</h3>
-         <p>${manualQuotesList.length === 0 ? "Completá el formulario de la izquierda para generar tu primer link de presupuesto." : "Probá cambiando el filtro o el texto de búsqueda."}</p>
-       </div>`
-    : filtered.map(q => {
-        const isExpanded = expandedManualQuotes.has(String(q.id));
-        const acc = q.clientAcceptance;
-        const displayName = (acc && acc.clientName) || q.clientName || "Sin asignar";
-        const dateStr = q.createdAt ? new Date(q.createdAt).toLocaleDateString("es-AR") : "";
-        const pinRevealed = revealedQuotePins.has(String(q.id));
-        const qLink = buildManualQuoteShareUrl(q);
-        const qWa = getManualQuoteWhatsAppHref(q.id);
-
-        let securityHtml = `<p style="font-size:12.5px; color:#64748b; margin:0;">El cliente aún no completó sus datos ni aceptó el presupuesto.</p>`;
-        if (acc) {
-          let lockDetail = `<span style="color:#475569;">Sin clave / lo entrega desbloqueado</span>`;
-          if (acc.lockType === "pattern" && Array.isArray(acc.pattern) && acc.pattern.length > 0) {
-            lockDetail = `
-              <div>
-                <div style="font-size:12.5px; font-weight:800; color:#0f172a;">Patrón: ${acc.pattern.join(" → ")}</div>
-                <div class="mq-pattern-preview-wrap">
-                  ${renderPatternSvgMarkup(acc.pattern)}
-                  <span style="font-size:11.5px; color:#64748b; line-height:1.4;">Punto verde = inicio del trazo.<br>Seguí los números en orden.</span>
-                </div>
-              </div>
-            `;
-          } else if (acc.lockType === "pin" && acc.pin) {
-            const safePin = escapeHtml(acc.pin);
-            const masked = "•".repeat(Math.min(Math.max(acc.pin.length, 4), 10));
-            lockDetail = `
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <strong style="font-family:monospace; font-size:14px; letter-spacing:0.06em;">${pinRevealed ? safePin : masked}</strong>
-                <button type="button" class="btn btn-xs btn-outline" onclick="toggleQuotePinReveal('${escapeHtml(q.id)}')">${pinRevealed ? "Ocultar" : "Ver clave"}</button>
-              </div>
-            `;
-          }
-
-          securityHtml = `
-            <div class="mq-kv"><span>Cliente</span><strong>${escapeHtml(acc.clientName || "-")}</strong></div>
-            <div class="mq-kv"><span>Teléfono</span><strong>${escapeHtml(acc.clientPhone || "-")}</strong></div>
-            ${acc.clientDni ? `<div class="mq-kv"><span>DNI</span><strong>${escapeHtml(acc.clientDni)}</strong></div>` : ""}
-            ${Array.isArray(acc.accessories) && acc.accessories.length ? `<div class="mq-kv"><span>Entrega</span><strong>${escapeHtml(acc.accessories.join(", "))}</strong></div>` : ""}
-            ${acc.clientNotes ? `<div class="mq-kv"><span>Notas</span><strong>${escapeHtml(acc.clientNotes)}</strong></div>` : ""}
-            <div style="margin-top:8px; padding-top:8px; border-top:1px solid rgba(15,23,42,0.08);">
-              <div style="font-size:11.5px; font-weight:700; color:#475569; margin-bottom:4px;">Desbloqueo del equipo:</div>
-              ${lockDetail}
-            </div>
-          `;
-        }
-
-        return `
-          <div class="model-card model-accordion ${isExpanded ? "" : "is-collapsed"}" data-mq-id="${escapeHtml(q.id)}">
-            <div class="model-card-header" onclick="toggleManualQuoteAccordion('${escapeHtml(q.id)}', this.parentElement)">
-              <div>
-                <div class="model-title">
-                  <span class="model-accordion-chevron" aria-hidden="true">▸</span>
-                  <span>${escapeHtml(q.code)} · ${escapeHtml(q.device)}</span>
-                </div>
-                <div class="mq-card-header-meta">
-                  <span class="mq-status-text st-${escapeHtml(q.status || "pendiente")}">${getManualQuoteStatusLabel(q.status)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>$${Number(q.price || 0).toLocaleString("es-AR")}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>${escapeHtml(displayName)}</span>
-                  ${dateStr ? `<span aria-hidden="true">·</span><span>${escapeHtml(dateStr)}</span>` : ""}
-                </div>
-              </div>
-              <div class="model-actions" onclick="event.stopPropagation()">
-                <button type="button" class="btn btn-xs btn-outline" onclick="copyManualQuoteLink('${escapeHtml(q.id)}')">📋 Link</button>
-                <a href="${escapeHtml(qWa)}" target="_blank" rel="noopener" class="btn btn-xs btn-success" style="text-decoration:none;">💬 WhatsApp</a>
-              </div>
-            </div>
-
-            <div class="model-accordion-body">
-              <div class="mq-detail-grid">
-                <div class="mq-detail-block">
-                  <h4>Detalle técnico</h4>
-                  <div class="mq-kv"><span>Equipo</span><strong>${escapeHtml(q.device)}</strong></div>
-                  ${q.issue ? `<div class="mq-kv"><span>Falla</span><strong>${escapeHtml(q.issue)}</strong></div>` : ""}
-                  <div class="mq-kv"><span>Trabajo</span><strong>${escapeHtml(q.work)}</strong></div>
-                  <div class="mq-kv"><span>Precio total</span><strong>$${Number(q.price || 0).toLocaleString("es-AR")}</strong></div>
-                  ${Number(q.deposit) > 0 ? `<div class="mq-kv"><span>Seña</span><strong>$${Number(q.deposit).toLocaleString("es-AR")}</strong></div>` : ""}
-                  ${q.warranty ? `<div class="mq-kv"><span>Garantía</span><strong>${escapeHtml(q.warranty)}</strong></div>` : ""}
-                  ${q.estimatedTime ? `<div class="mq-kv"><span>Demora</span><strong>${escapeHtml(q.estimatedTime)}</strong></div>` : ""}
-                  ${q.notes ? `<div class="mq-kv"><span>Obs.</span><strong>${escapeHtml(q.notes)}</strong></div>` : ""}
-                </div>
-
-                <div class="mq-detail-block">
-                  <h4>Datos del cliente y desbloqueo</h4>
-                  ${securityHtml}
-                </div>
-              </div>
-
-              <div class="mq-card-footer-actions">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <label style="font-size:12px; font-weight:700; color:#475569;">Estado:</label>
-                  <select style="width:auto; padding:5px 10px; font-size:12.5px;" onchange="updateManualQuoteStatus('${escapeHtml(q.id)}', this.value)">
-                    <option value="pendiente" ${q.status === "pendiente" ? "selected" : ""}>⏳ Pendiente</option>
-                    <option value="aceptado" ${q.status === "aceptado" ? "selected" : ""}>✓ Aceptado</option>
-                    <option value="reparando" ${q.status === "reparando" ? "selected" : ""}>🔧 En reparación</option>
-                    <option value="listo" ${q.status === "listo" ? "selected" : ""}>📱 Listo para retirar</option>
-                    <option value="entregado" ${q.status === "entregado" ? "selected" : ""}>✓ Entregado</option>
-                  </select>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                  <a href="${escapeHtml(qLink)}" target="_blank" rel="noopener" class="btn btn-xs btn-secondary" style="text-decoration:none;">👁️ Ver vista cliente</a>
-                  <button type="button" class="btn btn-xs btn-outline" onclick="editManualQuote('${escapeHtml(q.id)}')">✏️ Editar</button>
-                  <button type="button" class="btn btn-xs btn-danger-ghost" onclick="deleteManualQuote('${escapeHtml(q.id)}')">🗑️ Eliminar</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join("");
+    ? (manualQuotesList.find((q) => String(q.id) === String(lastGeneratedQuoteId)) || lastGeneratedQuoteObj)
+    : null;
+  const shareUrl = activeShareQuote ? buildManualQuoteShareUrl(activeShareQuote.id) : "";
+  const previewUrl = activeShareQuote ? buildManualQuotePreviewUrl(activeShareQuote.id) : "";
+  const savedCustomOrigin = getSavedPublicQuoteOrigin();
+  const waHref = activeShareQuote ? getQuoteWhatsAppHref(activeShareQuote) : "#";
+  const { count, html: listHtml } = buildQuotesListMarkup();
 
   container.innerHTML = `
+    <div class="mq-auth-bar">
+      <div class="mq-auth-user">
+        <span style="color:#16a34a; font-weight:800;">● Sincronización activa</span>
+        <span>·</span>
+        <span>${escapeHtml(mqAuthUser.email || ADMIN_EMAIL)}</span>
+      </div>
+      <button type="button" class="btn btn-xs btn-outline" onclick="handleMqGoogleSignOut()">
+        Desconectar Google
+      </button>
+    </div>
+
     <div class="mq-layout">
       <div class="mq-panel">
-        <h3 class="mq-panel-title">${editingQuote ? `Editar ${escapeHtml(editingQuote.code)}` : "Nuevo presupuesto a mano"}</h3>
-        <p class="mq-panel-sub">Completá los datos de la reparación para generar el link compartible.</p>
+        <h3 class="mq-panel-title">Crear presupuesto a mano</h3>
+        <p class="mq-panel-sub">Completá los datos del celular a reparar para generar el link único de aceptación.</p>
 
-        <form onsubmit="handleSaveManualQuote(event)">
-          <div class="form-group">
-            <label for="mq-device">Equipo / Celular <span class="req">*</span></label>
-            <input type="text" id="mq-device" required placeholder="Ej: iPhone 13 Pro / Samsung A54" value="${escapeHtml(editingQuote ? editingQuote.device : "")}">
+        <form id="mq-form" onsubmit="handleSaveManualQuote(event)">
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="mq-brand">Marca</label>
+              <input type="text" id="mq-brand" list="mq-brands-list" placeholder="Ej: Apple, Samsung, Motorola" value="${escapeHtml(mqFormDraft.deviceBrand)}" oninput="syncManualQuoteFormDraft()">
+              <datalist id="mq-brands-list">
+                <option value="Apple">
+                <option value="Samsung">
+                <option value="Motorola">
+                <option value="Xiaomi">
+                <option value="Huawei">
+                <option value="Realme">
+                <option value="LG">
+              </datalist>
+            </div>
+            <div class="form-group">
+              <label for="mq-model">Modelo <span class="req">*</span></label>
+              <input type="text" id="mq-model" required placeholder="Ej: iPhone 13 Pro / Galaxy A54" value="${escapeHtml(mqFormDraft.deviceModel)}" oninput="syncManualQuoteFormDraft()">
+            </div>
           </div>
 
           <div class="form-group">
-            <label for="mq-issue">Falla / Diagnóstico</label>
-            <input type="text" id="mq-issue" placeholder="Ej: Pantalla trizada sin imagen, pin con falso contacto" value="${escapeHtml(editingQuote ? editingQuote.issue : "")}">
-          </div>
-
-          <div class="form-group">
-            <label for="mq-work">Trabajo / Repuesto a realizar <span class="req">*</span></label>
-            <input type="text" id="mq-work" required placeholder="Ej: Cambio de módulo OLED original + sellado" value="${escapeHtml(editingQuote ? editingQuote.work : "")}">
+            <label for="mq-work">Trabajo / Reparación <span class="req">*</span></label>
+            <input type="text" id="mq-work" required placeholder="Ej: Cambio de módulo OLED original + sellado" value="${escapeHtml(mqFormDraft.repairTitle)}" oninput="syncManualQuoteFormDraft()">
           </div>
 
           <div class="mq-grid-2">
             <div class="form-group">
-              <label for="mq-price">Precio total ($ ARS) <span class="req">*</span></label>
-              <input type="number" id="mq-price" required min="0" step="100" placeholder="95000" value="${editingQuote ? Number(editingQuote.price || 0) : ""}">
+              <label for="mq-price">Precio estimado <span class="req">*</span></label>
+              <input type="number" id="mq-price" required min="1" step="100" placeholder="95000" value="${escapeHtml(mqFormDraft.estimatedPrice)}" oninput="syncManualQuoteFormDraft()">
             </div>
             <div class="form-group">
-              <label for="mq-deposit">Seña ($ ARS opcional)</label>
-              <input type="number" id="mq-deposit" min="0" step="100" placeholder="0" value="${editingQuote ? Number(editingQuote.deposit || 0) : ""}">
+              <label for="mq-currency">Moneda</label>
+              <select id="mq-currency" onchange="syncManualQuoteFormDraft()">
+                <option value="ARS" ${mqFormDraft.currency === "ARS" ? "selected" : ""}>Pesos ($ ARS)</option>
+                <option value="USD" ${mqFormDraft.currency === "USD" ? "selected" : ""}>Dólares (USD)</option>
+              </select>
             </div>
           </div>
 
           <div class="mq-grid-2">
             <div class="form-group">
               <label for="mq-warranty">Garantía</label>
-              <input type="text" id="mq-warranty" placeholder="Ej: 30 días / 90 días / Sin garantía" value="${escapeHtml(editingQuote ? editingQuote.warranty : "30 días de garantía")}">
+              <input type="text" id="mq-warranty" placeholder="Ej: 30 días de garantía" value="${escapeHtml(mqFormDraft.warrantyText)}" oninput="syncManualQuoteFormDraft()">
             </div>
             <div class="form-group">
               <label for="mq-time">Demora estimada</label>
-              <input type="text" id="mq-time" placeholder="Ej: En el día (2 a 3 hs)" value="${escapeHtml(editingQuote ? editingQuote.estimatedTime : "")}">
-            </div>
-          </div>
-
-          <div class="mq-grid-2">
-            <div class="form-group">
-              <label for="mq-client-name">Nombre del cliente (opcional)</label>
-              <input type="text" id="mq-client-name" placeholder="Lo completa el cliente si se deja vacío" value="${escapeHtml(editingQuote ? editingQuote.clientName : "")}">
-            </div>
-            <div class="form-group">
-              <label for="mq-client-phone">WhatsApp cliente (opcional)</label>
-              <input type="text" id="mq-client-phone" placeholder="Ej: 5491122334455" value="${escapeHtml(editingQuote ? editingQuote.clientPhone : "")}">
+              <input type="text" id="mq-time" placeholder="Ej: En el día (2 a 3 hs)" value="${escapeHtml(mqFormDraft.estimatedTime)}" oninput="syncManualQuoteFormDraft()">
             </div>
           </div>
 
           <div class="form-group">
-            <label for="mq-notes">Observaciones y aclaraciones</label>
-            <textarea id="mq-notes" rows="2" placeholder="Ej: Sujeto a verificación de placa. Se requiere clave o patrón para testeo posterior.">${escapeHtml(editingQuote ? editingQuote.notes : "")}</textarea>
+            <label for="mq-diagnosis">Diagnóstico / falla observada</label>
+            <input type="text" id="mq-diagnosis" placeholder="Ej: Pantalla trizada sin imagen, táctil sin respuesta" value="${escapeHtml(mqFormDraft.diagnosis)}" oninput="syncManualQuoteFormDraft()">
           </div>
 
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="submit" class="btn btn-primary" style="flex:1;">
-              ${editingQuote ? "✓ Actualizar presupuesto y link" : "✓ Generar presupuesto y link"}
-            </button>
-            ${editingQuote ? `<button type="button" class="btn btn-secondary" onclick="startNewManualQuote()">Nuevo</button>` : ""}
+          <div class="form-group">
+            <label for="mq-notes">Observaciones para el cliente</label>
+            <textarea id="mq-notes" rows="2" placeholder="Ej: Sujeto a verificación de placa. Se requiere clave o patrón para testeo posterior." oninput="syncManualQuoteFormDraft()">${escapeHtml(mqFormDraft.notesForClient)}</textarea>
           </div>
+
+          <label class="mq-checkbox-box">
+            <input type="checkbox" id="mq-require-access" ${mqFormDraft.requireDeviceAccess ? "checked" : ""} onchange="syncManualQuoteFormDraft()">
+            <span>Solicitar clave, PIN o patrón de desbloqueo al cliente cuando acepte</span>
+          </label>
+
+          <button type="submit" class="btn btn-primary btn-block" ${mqSubmitting ? "disabled" : ""}>
+            ${mqSubmitting ? "Guardando presupuesto..." : "✨ Crear presupuesto y generar link"}
+          </button>
         </form>
 
         ${activeShareQuote ? `
-          <div class="mq-share-box">
-            <div style="font-size:12.5px; font-weight:800; color:#0f172a;">Link listo para enviar (${escapeHtml(activeShareQuote.code)})</div>
+          <div class="mq-share-box" id="mq-created-link-box">
+            <div style="font-size:12.5px; font-weight:800; color:#0f172a;">Link corto listo para enviar (${escapeHtml(activeShareQuote.quoteNumber || activeShareQuote.id)})</div>
             <div class="mq-share-url-row">
               <input type="text" readonly value="${escapeHtml(shareUrl)}" onclick="this.select()">
             </div>
             <div class="mq-share-actions">
               <button type="button" class="btn btn-sm btn-primary" onclick="copyManualQuoteLink('${escapeHtml(activeShareQuote.id)}')">📋 Copiar link</button>
-              <a href="${escapeHtml(waHref)}" target="_blank" rel="noopener" class="btn btn-sm btn-success" style="text-decoration:none;">💬 Enviar por WhatsApp</a>
-              <a href="${escapeHtml(shareUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" style="text-decoration:none;">👁️ Vista cliente</a>
+              <a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success" style="text-decoration:none;">💬 Enviar por WhatsApp</a>
+              <a href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="text-decoration:none;">👁️ Ver como cliente</a>
             </div>
+            <details style="margin-top:10px; font-size:12px; color:#475569;">
+              <summary style="cursor:pointer; font-weight:700; color:#334155;">🌐 Dominio propio más corto (opcional)</summary>
+              <div style="display:flex; gap:6px; margin-top:6px; align-items:center; flex-wrap:wrap;">
+                <input type="text" id="mq-custom-origin" placeholder="Ej: https://nissa.com.ar" value="${escapeHtml(savedCustomOrigin)}" style="flex:1; min-width:180px; font-size:12px; padding:6px 8px;">
+                <button type="button" class="btn btn-xs btn-primary" onclick="savePublicQuoteOrigin()">Guardar</button>
+                ${savedCustomOrigin ? `<button type="button" class="btn btn-xs btn-secondary" onclick="resetPublicQuoteOrigin()">Auto</button>` : ""}
+              </div>
+            </details>
           </div>
         ` : ""}
       </div>
@@ -7005,23 +7095,24 @@ function renderPresupuestosSection() {
       <div class="mq-panel">
         <div class="mq-list-toolbar">
           <div>
-            <h3 class="mq-panel-title" style="margin:0;">Presupuestos y órdenes (${filtered.length})</h3>
+            <h3 class="mq-panel-title" id="mq-list-count-title" style="margin:0;">Presupuestos guardados (${count})</h3>
           </div>
-          <div class="mq-status-tabs">
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "todos" ? "active" : ""}" onclick="setManualQuoteStatusFilter('todos')">Todos</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "pendiente" ? "active" : ""}" onclick="setManualQuoteStatusFilter('pendiente')">Pendientes</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "aceptado" ? "active" : ""}" onclick="setManualQuoteStatusFilter('aceptado')">Aceptados</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "reparando" ? "active" : ""}" onclick="setManualQuoteStatusFilter('reparando')">En taller</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "listo" ? "active" : ""}" onclick="setManualQuoteStatusFilter('listo')">Listos</button>
+          <div class="mq-status-tabs" id="mq-status-tabs">
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "todos" ? "active" : ""}" data-status="todos" onclick="setManualQuoteStatusFilter('todos')">Todos</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "pendiente" ? "active" : ""}" data-status="pendiente" onclick="setManualQuoteStatusFilter('pendiente')">Pendientes</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "aceptado" ? "active" : ""}" data-status="aceptado" onclick="setManualQuoteStatusFilter('aceptado')">Aceptados</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_reparacion" ? "active" : ""}" data-status="en_reparacion" onclick="setManualQuoteStatusFilter('en_reparacion')">En reparación</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "listo" ? "active" : ""}" data-status="listo" onclick="setManualQuoteStatusFilter('listo')">Listos</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "cancelado" ? "active" : ""}" data-status="cancelado" onclick="setManualQuoteStatusFilter('cancelado')">Cancelados</button>
           </div>
         </div>
 
         <div class="search-wrap" style="margin-bottom: 14px; max-width: 100%;">
           <span class="search-icon">🔍</span>
-          <input type="text" placeholder="Buscar por código, cliente, celular o trabajo..." value="${escapeHtml(manualQuoteSearchTerm)}" oninput="handleManualQuoteSearch(this.value)">
+          <input type="text" placeholder="Buscar por código, marca, modelo, trabajo o cliente..." value="${escapeHtml(manualQuoteSearchTerm)}" oninput="handleManualQuoteSearch(this.value)">
         </div>
 
-        <div class="mq-quotes-list">
+        <div class="mq-quotes-list" id="mq-quotes-list">
           ${listHtml}
         </div>
       </div>
@@ -7032,18 +7123,23 @@ function renderPresupuestosSection() {
 // Exports de Presupuestos a mano
 window.renderPresupuestosSection = renderPresupuestosSection;
 window.startNewManualQuote = startNewManualQuote;
-window.editManualQuote = editManualQuote;
 window.handleSaveManualQuote = handleSaveManualQuote;
 window.copyManualQuoteLink = copyManualQuoteLink;
-window.updateManualQuoteStatus = updateManualQuoteStatus;
-window.deleteManualQuote = deleteManualQuote;
+window.copyQuotePin = copyQuotePin;
+window.handleManualQuoteStatusChange = handleManualQuoteStatusChange;
+window.requestDeleteManualQuote = requestDeleteManualQuote;
+window.cancelDeleteManualQuote = cancelDeleteManualQuote;
+window.confirmDeleteManualQuote = confirmDeleteManualQuote;
 window.toggleManualQuoteAccordion = toggleManualQuoteAccordion;
 window.toggleQuotePinReveal = toggleQuotePinReveal;
 window.setManualQuoteStatusFilter = setManualQuoteStatusFilter;
 window.handleManualQuoteSearch = handleManualQuoteSearch;
-window.openImportQuoteModal = openImportQuoteModal;
-window.closeImportQuoteModal = closeImportQuoteModal;
-window.handleImportQuoteResponse = handleImportQuoteResponse;
+window.handleMqGoogleSignIn = handleMqGoogleSignIn;
+window.handleMqGoogleSignOut = handleMqGoogleSignOut;
+window.syncManualQuoteFormDraft = syncManualQuoteFormDraft;
+window.savePublicQuoteOrigin = savePublicQuoteOrigin;
+window.resetPublicQuoteOrigin = resetPublicQuoteOrigin;
+
 
 
 

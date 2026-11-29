@@ -18,7 +18,31 @@
       window.__pendingWidgetCategory = null;
       window.selectWidgetCategory = function(cat) { window.__pendingWidgetCategory = cat; };
     }
+    (function () {
+      var sp = new URLSearchParams(window.location.search || '');
+      var path = window.location.pathname || '';
+      if (sp.has('q') || sp.has('presupuesto') || sp.has('orden') || /^\/(?:p|presupuesto)\/[a-zA-Z0-9_-]+/i.test(path)) {
+        document.documentElement.classList.add('is-quote-route');
+      }
+    })();
   </script>
+  <style>
+    .is-quote-route header.header,
+    .is-quote-route main#main-content,
+    .is-quote-route section#producto-section,
+    .is-quote-route section#terminos-section,
+    .is-quote-route aside.cart,
+    .is-quote-route .overlay,
+    .is-quote-route .whatsapp-button,
+    .is-quote-route footer {
+      display: none !important;
+    }
+    .is-quote-route section#presupuesto-cliente-section {
+      display: block !important;
+      min-height: 100vh;
+      background: #f8fafc;
+    }
+  </style>
 </head>
 <body>
 
@@ -1127,5 +1151,6 @@
 <script src="./cotizador.js"></script>
 <script src="./script.js"></script>
 <script src="./reviews.js"></script>
+<script type="module" src="./src/presupuestoPage.ts"></script>
 </body>
 </html>

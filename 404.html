@@ -13,6 +13,21 @@
       var search = window.location.search || "";
       var hash = window.location.hash || "";
 
+      // Si la URL es de un presupuesto (/p/<id> o /presupuesto?id=<id>)
+      var matchQuote = window.location.pathname.match(/\/(?:p|presupuesto)\/([a-zA-Z0-9_-]+)/i);
+      if (matchQuote && matchQuote[1]) {
+        window.location.replace("/?q=" + encodeURIComponent(matchQuote[1]));
+        return;
+      }
+      if (pathname.includes("presupuesto")) {
+        var qSp = new URLSearchParams(search);
+        var qId = qSp.get("q") || qSp.get("id");
+        if (qId) {
+          window.location.replace("/?q=" + encodeURIComponent(qId));
+          return;
+        }
+      }
+
       // Si la URL es de un producto (ej: /producto/1)
       var matchProd = window.location.pathname.match(/\/producto\/([a-zA-Z0-9_-]+)/i);
       if (matchProd && matchProd[1]) {

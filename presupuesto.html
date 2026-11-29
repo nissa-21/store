@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Presupuesto de Reparación - NISSA</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --pq-bg: #f8fafc;
+      --pq-card: #ffffff;
+      --pq-text: #0f172a;
+      --pq-muted: #475569;
+      --pq-subtle: #64748b;
+      --pq-border: #e2e8f0;
+      --pq-primary: #0284c7;
+      --pq-primary-dark: #0369a1;
+      --pq-primary-soft: #e0f2fe;
+      --pq-success: #16a34a;
+      --pq-success-soft: #dcfce7;
+      --pq-danger: #dc2626;
+      --pq-danger-soft: #fee2e2;
+      --pq-radius: 16px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--pq-bg);
+      color: var(--pq-text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+      padding-bottom: 48px;
+    }
+
+    .pq-header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--pq-border);
+      height: 56px;
+      display: flex;
+      align-items: center;
+    }
+
+    .pq-header-inner {
+      width: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .pq-brand {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      color: var(--pq-text);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .pq-header-link {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--pq-muted);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .pq-header-link:hover { color: var(--pq-primary); text-decoration: underline; }
+
+    .pq-container {
+      width: 100%;
+      max-width: 960px;
+      margin: 24px auto 0;
+      padding: 0 16px;
+    }
+
+    .pq-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (min-width: 860px) {
+      .pq-grid {
+        grid-template-columns: 0.95fr 1.05fr;
+        gap: 24px;
+      }
+    }
+
+    .pq-card {
+      background: var(--pq-card);
+      border: 1px solid var(--pq-border);
+      border-radius: var(--pq-radius);
+      padding: 24px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+
+    .pq-kicker {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--pq-subtle);
+      margin-bottom: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pq-title {
+      font-size: clamp(22px, 3vw, 28px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      color: var(--pq-text);
+      margin-bottom: 14px;
+      text-wrap: balance;
+    }
+
+    .pq-price-box {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 0;
+      margin: 14px 0 18px;
+      border-top: 1px solid var(--pq-border);
+      border-bottom: 1px solid var(--pq-border);
+    }
+
+    .pq-price-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--pq-muted);
+    }
+
+    .pq-price-value {
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--pq-primary-dark);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    .pq-detail-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .pq-detail-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .pq-detail-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--pq-subtle);
+    }
+
+    .pq-detail-text {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--pq-text);
+      white-space: pre-wrap;
+    }
+
+    .pq-status-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+    .pq-status-pendiente { color: #b45309; }
+    .pq-status-aceptado { color: var(--pq-success); }
+    .pq-status-en_reparacion { color: var(--pq-primary); }
+    .pq-status-listo { color: #15803d; }
+    .pq-status-cancelado { color: var(--pq-danger); }
+
+    .pq-section-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--pq-text);
+      margin-bottom: 4px;
+    }
+
+    .pq-section-sub {
+      font-size: 13.5px;
+      color: var(--pq-muted);
+      margin-bottom: 18px;
+    }
+
+    .pq-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .pq-field-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 520px) {
+      .pq-field-row {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    .pq-label {
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e293b;
+    }
+
+    .pq-req { color: var(--pq-danger); }
+
+    .pq-input, .pq-textarea {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 14px;
+      font-family: inherit;
+      font-size: 15px;
+      color: var(--pq-text);
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      outline: none;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .pq-textarea {
+      min-height: 82px;
+      resize: vertical;
+    }
+
+    .pq-input:focus, .pq-textarea:focus {
+      border-color: var(--pq-primary);
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
+    }
+
+    .pq-segmented {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      padding: 4px;
+      background: #f1f5f9;
+      border-radius: 12px;
+      margin-bottom: 12px;
+    }
+
+    @media (min-width: 520px) {
+      .pq-segmented {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+
+    .pq-seg-btn {
+      min-height: 42px;
+      padding: 8px 10px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--pq-muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .pq-seg-btn.active {
+      background: #ffffff;
+      color: var(--pq-text);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+
+    .pq-pattern-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 16px;
+      background: #f8fafc;
+      border: 1px solid var(--pq-border);
+      border-radius: 14px;
+    }
+
+    .pq-pattern-svg {
+      width: 240px;
+      height: 240px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: crosshair;
+    }
+
+    .pq-pattern-actions {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--pq-muted);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pq-btn-clear {
+      min-height: 36px;
+      padding: 6px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #ffffff;
+      color: #334155;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .pq-btn-clear:hover { background: #f1f5f9; }
+
+    .pq-pass-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .pq-pass-wrap .pq-input { padding-right: 48px; }
+    .pq-eye-btn {
+      position: absolute;
+      right: 4px;
+      min-width: 40px;
+      min-height: 40px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      font-size: 16px;
+      color: var(--pq-muted);
+    }
+
+    .pq-checkbox-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 16px 0 18px;
+      font-size: 13.5px;
+      color: #334155;
+      cursor: pointer;
+    }
+    .pq-checkbox-row input {
+      width: 20px;
+      height: 20px;
+      margin-top: 2px;
+      accent-color: var(--pq-primary);
+      flex-shrink: 0;
+    }
+
+    .pq-btn-submit {
+      width: 100%;
+      min-height: 50px;
+      padding: 12px 20px;
+      border: none;
+      border-radius: 12px;
+      background: var(--pq-primary);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 15.5px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background 0.16s ease, transform 0.12s ease;
+    }
+    .pq-btn-submit:hover:not(:disabled) { background: var(--pq-primary-dark); }
+    .pq-btn-submit:active:not(:disabled) { transform: scale(0.99); }
+    .pq-btn-submit:disabled { opacity: 0.65; cursor: wait; }
+
+    .pq-btn-whatsapp {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 18px;
+      border-radius: 12px;
+      background: #16a34a;
+      color: #ffffff;
+      text-decoration: none;
+      font-size: 14.5px;
+      font-weight: 800;
+      margin-top: 14px;
+    }
+    .pq-btn-whatsapp:hover { background: #15803d; }
+
+    .pq-error-box {
+      padding: 12px 14px;
+      background: var(--pq-danger-soft);
+      color: #991b1b;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      margin-bottom: 14px;
+    }
+
+    .pq-center-card {
+      max-width: 560px;
+      margin: 36px auto;
+      text-align: center;
+    }
+
+    .pq-skeleton {
+      height: 22px;
+      background: #e2e8f0;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      animation: pqPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes pqPulse {
+      0%, 100% { opacity: 0.6; }
+      50% { opacity: 1; }
+    }
+  </style>
+</head>
+<body class="pq-shell">
+  <header class="pq-header">
+    <div class="pq-header-inner">
+      <a href="/" class="pq-brand" id="pq-brand-name">NISSA</a>
+      <a href="/" class="pq-header-link">Volver a la tienda</a>
+    </div>
+  </header>
+
+  <main class="pq-container" id="pq-root">
+    <div class="pq-card pq-center-card">
+      <div class="pq-skeleton" style="width: 45%; margin: 0 auto 14px;"></div>
+      <div class="pq-skeleton" style="width: 80%; margin: 0 auto 12px;"></div>
+      <div class="pq-skeleton" style="width: 60%; margin: 0 auto;"></div>
+      <p style="font-size: 13.5px; color: #64748b; margin-top: 16px;">Cargando presupuesto...</p>
+    </div>
+  </main>
+
+  <script src="./site-config.js"></script>
+  <script type="module" src="./src/presupuestoPage.ts"></script>
+</body>
+</html>

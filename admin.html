@@ -267,12 +267,9 @@
           <div class="admin-sector-header">
             <div>
               <h1>Presupuestos a mano</h1>
-              <p>Creá un presupuesto personalizado, enviale el link al cliente y recibí su aceptación con sus datos y clave/PIN o patrón.</p>
+              <p>Creá un presupuesto personalizado, enviale el link al cliente y recibí su aceptación con sus datos y clave/PIN o patrón en tiempo real.</p>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-outline btn-sm" onclick="openImportQuoteModal()">
-                📥 Importar respuesta
-              </button>
+            <div id="mq-header-actions" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="btn btn-primary btn-sm" onclick="startNewManualQuote()">
                 ➕ Nuevo presupuesto
               </button>
@@ -1117,34 +1114,6 @@
         <span class="gallery-modal-hint" id="gallery-target-hint">🎯 Seleccionando para Portada</span>
         <button type="button" class="btn btn-secondary" onclick="closeImageGalleryModal()">Cerrar</button>
       </div>
-    </div>
-  </div>
-
-  <!-- ========================================================
-       MODAL 12: IMPORTAR RESPUESTA / ORDEN ACEPTADA DEL CLIENTE
-       ======================================================== -->
-  <div id="modal-import-quote-response" class="modal-backdrop" style="display: none;">
-    <div class="modal-container" style="max-width: 560px;">
-      <div class="modal-header">
-        <div>
-          <h2>📥 Importar respuesta del cliente</h2>
-          <span class="modal-subtitle">Pegá el link de comprobante o el mensaje de WhatsApp que envió tu cliente</span>
-        </div>
-        <button type="button" class="modal-close-btn" onclick="closeImportQuoteModal()">✕</button>
-      </div>
-      <form onsubmit="handleImportQuoteResponse(event)">
-        <div class="modal-body">
-          <div class="form-group" style="margin-bottom: 0;">
-            <label for="import-quote-raw">Link de comprobante o mensaje completo:</label>
-            <textarea id="import-quote-raw" rows="5" placeholder="Pegá aquí el link (ordenAceptada=...) o el mensaje recibido por WhatsApp..."></textarea>
-            <span class="form-hint">Al importar, el presupuesto pasa automáticamente a estado <strong>Aceptado</strong> y podés ver el PIN o el patrón dibujado.</span>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" onclick="closeImportQuoteModal()">Cancelar</button>
-          <button type="submit" class="btn btn-primary">✓ Importar y guardar orden</button>
-        </div>
-      </form>
     </div>
   </div>
 

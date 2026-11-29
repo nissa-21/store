@@ -11,6 +11,7 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           admin: path.resolve(__dirname, 'admin.html'),
+          presupuesto: path.resolve(__dirname, 'presupuesto.html'),
           terminos: path.resolve(__dirname, 'terminos.html'),
           terminosCondiciones: path.resolve(__dirname, 'terminos-y-condiciones/index.html'),
           terminosCondicionesHtml: path.resolve(__dirname, 'terminos-y-condiciones.html'),
@@ -369,6 +370,11 @@ export default defineConfig(() => {
               req.url = '/terminos-y-condiciones.html';
             } else if (req.url === '/admin' || req.url === '/admin/') {
               req.url = '/admin.html';
+            } else if (req.url && (req.url === '/presupuesto' || req.url.startsWith('/presupuesto?'))) {
+              req.url = req.url.replace(/^\/presupuesto/, '/presupuesto.html');
+            } else if (req.url && /^\/p\/[a-zA-Z0-9_-]+/.test(req.url)) {
+              const quoteId = req.url.split('?')[0].replace(/^\/p\//, '').replace(/\/.*$/, '');
+              req.url = `/presupuesto.html?q=${encodeURIComponent(quoteId)}`;
             } else if (req.url && req.url.startsWith('/producto/')) {
               req.url = '/index.html';
             }
