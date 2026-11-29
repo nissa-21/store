@@ -154,6 +154,7 @@ var NISSA_SITE_CONFIG = {
 
 function applyNissaSiteConfig() {
   if (typeof document === "undefined" || typeof window === "undefined") return;
+  if (document.getElementById("admin-app") || /\/admin(?:\.html)?\/?$/i.test(window.location.pathname || "")) return;
   var cfg = window.NISSA_SITE_CONFIG || NISSA_SITE_CONFIG;
   if (!cfg) return;
 

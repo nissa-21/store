@@ -15,7 +15,7 @@ import {
   deleteManualQuote as deleteManualQuoteDoc,
 } from "./src/firebaseQuotes.ts";
 
-const DEFAULT_PASS = "nissa2026";
+const DEFAULT_PASS = "nissa21";
 
 function safeLocalGet(key) {
   try { return window.localStorage.getItem(key); } catch (e) { return null; }
@@ -30,12 +30,17 @@ function safeSessionRemove(key) {
   try { window.sessionStorage.removeItem(key); } catch (e) {}
 }
 
-// Limpieza automática única del token anterior para permitir ingresar uno nuevo limpio
+// Limpieza automática única del token anterior y actualización de clave predeterminada a nissa21
 (function checkAndPurgeOldTokenOnce() {
   const CLEANUP_KEY = "nissa_gh_token_clean_v3";
   if (!safeLocalGet(CLEANUP_KEY)) {
     safeLocalRemove("gh_token");
     safeLocalSet(CLEANUP_KEY, "true");
+  }
+  const PASS_MIGRATION_KEY = "nissa_admin_pass_v21";
+  if (!safeLocalGet(PASS_MIGRATION_KEY)) {
+    safeLocalRemove("nissa_admin_pass");
+    safeLocalSet(PASS_MIGRATION_KEY, "true");
   }
 })();
 
@@ -203,13 +208,16 @@ function saveNewPass(e) {
 function initAdminOnLoad() {
   // Asegurar siempre cierre de cualquier sesión previa y exigir contraseña obligatoria
   safeSessionRemove("nissa_admin_auth");
-  isSessionAuthenticated = false;
+  if (isSessionAuthenticated) return;
   showLoginScreen();
 
   const input = document.getElementById("admin-pass");
-  if (input) {
-    input.value = "";
-    setTimeout(() => input.focus(), 120);
+  if (input && document.activeElement !== input && !input.value) {
+    setTimeout(() => {
+      if (!isSessionAuthenticated && document.activeElement !== input) {
+        input.focus();
+      }
+    }, 120);
   }
 }
 
@@ -957,7 +965,7 @@ function updateMainImagePreviewUI(overrideSrc = null) {
     if (dropzone) dropzone.style.display = "block";
     if (quickImg) {
       quickImg.style.display = "none";
-      quickImg.src = "";
+      quickImg.removeAttribute("src");
     }
     if (quickPlaceholder) quickPlaceholder.style.display = "flex";
     if (quickBadge) {
@@ -1649,6 +1657,10 @@ function previewMainImage(val) {
 function handlePreviewError(img) {
   if (!img) return;
   const rawSrc = img.getAttribute("src") || "";
+  if (!rawSrc) {
+    img.style.display = "none";
+    return;
+  }
   let clean = rawSrc.replace(/^(\.\/|\/)+/, "");
   while (clean.startsWith("fotos/")) {
     clean = clean.substring("fotos/".length);

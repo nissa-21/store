@@ -62,6 +62,8 @@
           if (!form) return;
           form.addEventListener("submit", function (e) {
             e.preventDefault();
+            var passInput = document.getElementById("admin-pass");
+            var pendingPass = passInput ? passInput.value : "";
             if (typeof window.handleLogin === "function") {
               window.handleLogin(e);
               return;
@@ -78,6 +80,9 @@
                 if (btn) {
                   btn.disabled = false;
                   btn.textContent = "Ingresar al Panel ➔";
+                }
+                if (passInput && !passInput.value && pendingPass) {
+                  passInput.value = pendingPass;
                 }
                 window.handleLogin(e);
               } else if (attempts >= 100) {
@@ -430,7 +435,7 @@
 
               <div class="image-quick-body" id="quick-image-drop-area">
                 <div class="image-quick-thumb-wrap" onclick="triggerMainImageUpload()" title="Hacé clic para elegir una imagen o cambiar la actual" style="cursor: pointer;">
-                  <img id="quick-image-preview" src="" alt="Previsualización de producto" onerror="handlePreviewError(this)" style="display:none;">
+                  <img id="quick-image-preview" alt="Previsualización de producto" onerror="if (typeof handlePreviewError === 'function') handlePreviewError(this)" style="display:none;">
                   <div id="quick-image-placeholder" style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:8px;">
                     <span style="font-size:36px; line-height:1;">📸</span>
                     <span style="font-size:11px; font-weight:700; color:var(--primary); margin-top:6px;">Elegir foto</span>
@@ -569,7 +574,7 @@
                 <!-- PREVISUALIZACIÓN Y CONFIGURACIÓN DE LA IMAGEN PRINCIPAL -->
                 <div id="main-image-preview-card" class="image-preview-card" style="display: none;">
                   <div class="image-preview-wrap">
-                    <img id="main-image-preview" src="" alt="Previsualización" onerror="handlePreviewError(this)">
+                    <img id="main-image-preview" alt="Previsualización" onerror="if (typeof handlePreviewError === 'function') handlePreviewError(this)">
                     <span id="main-image-placeholder" class="img-placeholder" style="display: none;">📦 Sin imagen</span>
                   </div>
                   
