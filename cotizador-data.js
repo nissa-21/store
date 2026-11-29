@@ -1,7 +1,7 @@
 // ========================================================
 // Tarifas y modelos exactos del presupuestador NISSA
 // Generado automáticamente desde el Panel de Administración NISSA
-// Fecha de actualización: 29/11/2026, 05:06:26
+// Fecha de actualización: 29/11/2026, 05:08:23
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
 
