@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "ManualQuote": {
+      "title": "ManualQuote",
+      "description": "Presupuesto manual de reparación creado desde el panel de administración para enviar por link al cliente (sin datos personales del cliente).",
+      "type": "object",
+      "properties": {
+        "quoteNumber": {
+          "type": "string",
+          "maxLength": 40,
+          "minLength": 3,
+          "description": "Código legible del presupuesto"
+        },
+        "deviceBrand": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Marca del equipo"
+        },
+        "deviceModel": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1,
+          "description": "Modelo del celular a reparar"
+        },
+        "repairTitle": {
+          "type": "string",
+          "maxLength": 180,
+          "minLength": 1,
+          "description": "Trabajo o reparación presupuestada"
+        },
+        "diagnosis": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "Detalle técnico o diagnóstico"
+        },
+        "estimatedPrice": {
+          "type": "number",
+          "description": "Precio total del presupuesto"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "Moneda del presupuesto"
+        },
+        "warrantyText": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Texto de garantía aplicada"
+        },
+        "estimatedTime": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Tiempo estimado de reparación"
+        },
+        "notesForClient": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Observaciones visibles para el cliente"
+        },
+        "requireDeviceAccess": {
+          "type": "boolean",
+          "description": "Indica si se solicita clave/PIN o patrón al cliente"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pendiente", "aceptado", "en_reparacion", "listo", "cancelado"],
+          "description": "Estado del presupuesto"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "description": "UID del administrador creador"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación (server timestamp)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Última actualización (server timestamp)"
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de aceptación por el cliente (server timestamp)"
+        }
+      },
+      "required": [
+        "quoteNumber",
+        "deviceModel",
+        "repairTitle",
+        "estimatedPrice",
+        "currency",
+        "requireDeviceAccess",
+        "status",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuoteClientSubmission": {
+      "title": "QuoteClientSubmission",
+      "description": "Datos privados del cliente, aceptación y clave/PIN o patrón de desbloqueo enviados al aceptar el presupuesto.",
+      "type": "object",
+      "properties": {
+        "quoteId": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 8,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID del presupuesto padre"
+        },
+        "customerName": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 2,
+          "description": "Nombre y apellido del cliente"
+        },
+        "customerPhone": {
+          "type": "string",
+          "maxLength": 40,
+          "minLength": 6,
+          "description": "Teléfono / WhatsApp del cliente"
+        },
+        "customerDni": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "DNI del cliente (opcional)"
+        },
+        "deviceColorOrImei": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Color, IMEI o detalles físicos del equipo"
+        },
+        "unlockMethod": {
+          "type": "string",
+          "enum": ["pin", "password", "pattern", "none"],
+          "description": "Método de bloqueo del celular"
+        },
+        "unlockCode": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "PIN o contraseña escrita del dispositivo"
+        },
+        "unlockPattern": {
+          "type": "array",
+          "description": "Secuencia ordenada de nodos 0..8 del patrón de desbloqueo"
+        },
+        "customerNotes": {
+          "type": "string",
+          "maxLength": 800,
+          "description": "Comentarios del cliente"
+        },
+        "acceptedTerms": {
+          "type": "boolean",
+          "description": "Confirmación explícita de aceptación"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de envío (server timestamp)"
+        }
+      },
+      "required": [
+        "quoteId",
+        "customerName",
+        "customerPhone",
+        "unlockMethod",
+        "acceptedTerms",
+        "submittedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Documento de administrador autorizado para gestionar presupuestos y datos privados.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/manualQuotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/ManualQuote" },
+      "description": "Presupuestos de reparación creados manualmente por el administrador."
+    },
+    "/manualQuotes/{quoteId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/QuoteClientSubmission" },
+      "description": "Subcolección aislada con datos personales y clave/patrón enviados por el cliente al aceptar."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Lista de administradores autorizados."
+    }
+  }
+}

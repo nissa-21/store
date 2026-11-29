@@ -46,6 +46,15 @@ let originalSiteConfigBackup = null;
 let activeEsteticaSubtab = "orden";
 let pendingBannerFileState = { dataUrl: "", filename: "" };
 
+// Estado de Presupuestos a Mano (Órdenes de Reparación Personalizadas)
+let manualQuotesList = [];
+let editingManualQuoteId = null;
+let lastGeneratedQuoteId = null;
+let manualQuoteSearchTerm = "";
+let manualQuoteStatusFilter = "todos";
+const expandedManualQuotes = new Set();
+const revealedQuotePins = new Set();
+
 // ========================================================
 // Runtime authentication state (in-memory only).
 // Resets to false on every page visit, reload, or link navigation.
@@ -144,7 +153,7 @@ function saveNewPass(e) {
 // ========================================================
 // 2. INICIALIZACIÓN DE LA APLICACIÓN
 // ========================================================
-document.addEventListener("DOMContentLoaded", () => {
+function initAdminOnLoad() {
   // Asegurar siempre cierre de cualquier sesión previa y exigir contraseña obligatoria
   sessionStorage.removeItem("nissa_admin_auth");
   isSessionAuthenticated = false;
@@ -155,7 +164,13 @@ document.addEventListener("DOMContentLoaded", () => {
     input.value = "";
     setTimeout(() => input.focus(), 120);
   }
-});
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initAdminOnLoad);
+} else {
+  initAdminOnLoad();
+}
 
 function showLoginScreen() {
   const login = document.getElementById("login-screen");
@@ -178,6 +193,7 @@ function showAdminApp() {
   loadAllCachedImages();
   loadInitialCotizador();
   loadInitialSiteConfig();
+  loadInitialManualQuotes();
   renderCategoryFilter();
   renderProductsList();
   renderCotizadorDynamicActions();
@@ -1690,7 +1706,7 @@ function saveRecentImageInLocalStorage(filename, dataUrl) {
 
 // Guardar archivo físico en fotos/ del servidor local
 async function saveImageFileToServer(filename, dataUrl) {
-  if (!filename || !dataUrl) return;
+  if (!filename || !dataUrl) return null;
   try {
     const res = await fetch("/api/save-image", {
       method: "POST",
@@ -1704,33 +1720,38 @@ async function saveImageFileToServer(filename, dataUrl) {
   } catch (err) {
     console.warn("Servidor no disponible para /api/save-image:", err);
   }
+  return null;
 }
 
 // Guardar archivo products.js en el disco del servidor
 async function saveProductsFileToServer(code) {
-  if (!code) return;
+  if (!code) return false;
   try {
-    await fetch("/api/save-products", {
+    const res = await fetch("/api/save-products", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code })
     });
+    return Boolean(res && res.ok);
   } catch (err) {
     console.warn("Servidor no disponible para /api/save-products:", err);
+    return false;
   }
 }
 
 // Guardar archivo cotizador-data.js en el disco del servidor
 async function saveCotizadorFileToServer(code) {
-  if (!code) return;
+  if (!code) return false;
   try {
-    await fetch("/api/save-cotizador", {
+    const res = await fetch("/api/save-cotizador", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code })
     });
+    return Boolean(res && res.ok);
   } catch (err) {
     console.warn("Servidor no disponible para /api/save-cotizador:", err);
+    return false;
   }
 }
 
@@ -2642,17 +2663,21 @@ function switchAdminSection(section) {
   const btnProducts = document.getElementById("btn-nav-products");
   const btnCotizador = document.getElementById("btn-nav-cotizador");
   const btnEstetica = document.getElementById("btn-nav-estetica");
+  const btnPresupuestos = document.getElementById("btn-nav-presupuestos");
   const secProducts = document.getElementById("section-products");
   const secCotizador = document.getElementById("section-cotizador");
   const secEstetica = document.getElementById("section-estetica");
+  const secPresupuestos = document.getElementById("section-presupuestos");
 
   if (btnProducts) btnProducts.classList.toggle("active", section === "products");
   if (btnCotizador) btnCotizador.classList.toggle("active", section === "cotizador");
   if (btnEstetica) btnEstetica.classList.toggle("active", section === "estetica");
+  if (btnPresupuestos) btnPresupuestos.classList.toggle("active", section === "presupuestos");
 
   if (secProducts) secProducts.style.display = section === "products" ? "block" : "none";
   if (secCotizador) secCotizador.style.display = section === "cotizador" ? "block" : "none";
   if (secEstetica) secEstetica.style.display = section === "estetica" ? "block" : "none";
+  if (secPresupuestos) secPresupuestos.style.display = section === "presupuestos" ? "block" : "none";
 
   if (section === "products") {
     renderProductsList();
@@ -2660,6 +2685,9 @@ function switchAdminSection(section) {
     renderCotizador();
   } else if (section === "estetica") {
     renderEstetica();
+  } else if (section === "presupuestos") {
+    loadInitialManualQuotes();
+    renderPresupuestosSection();
   }
 }
 
@@ -5510,15 +5538,17 @@ function renderEstetica() {
 }
 
 async function saveSiteConfigFileToServer(code) {
-  if (!code) return;
+  if (!code) return false;
   try {
-    await fetch("/api/save-site-config", {
+    const res = await fetch("/api/save-site-config", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code })
     });
+    return Boolean(res && res.ok);
   } catch (err) {
     console.warn("Servidor no disponible para /api/save-site-config:", err);
+    return false;
   }
 }
 
@@ -5653,15 +5683,17 @@ async function saveAndPublishEstetica() {
 }
 
 async function saveVersionFileToServer(version) {
-  if (!version) return;
+  if (!version) return false;
   try {
-    await fetch("/api/save-version", {
+    const res = await fetch("/api/save-version", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ version })
     });
+    return Boolean(res && res.ok);
   } catch (err) {
     console.warn("Servidor no disponible para /api/save-version:", err);
+    return false;
   }
 }
 
@@ -5707,7 +5739,7 @@ async function upsertFileToGithub(cfg, filePath, utf8Content, commitMessage) {
 // BOTÓN ÚNICO UNIFICADO: APLICAR TODAS LAS MODIFICACIONES
 // ========================================================
 async function applyAllModifications() {
-  if (!currentProducts) loadInitialProducts();
+  if (!currentProducts || !currentProducts.length) loadInitialProducts();
   if (!currentCotizador) loadInitialCotizador();
   if (!currentSiteConfig) loadInitialSiteConfig();
 
@@ -5718,10 +5750,24 @@ async function applyAllModifications() {
     saveGeneralSettings();
   }
 
+  const isLocalServer = typeof window !== "undefined" && (
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1" ||
+    window.location.hostname.endsWith(".run.app")
+  );
+
   const cfg = getGithubConfig();
-  if (!cfg.owner || !cfg.repo || !cfg.token) {
-    alert("⚠️ Para aplicar y publicar todas las modificaciones en la tienda en línea, primero configurá tu clave de conexión.\n\nPresioná Aceptar para ingresarla.");
+  const hasGithubConfig = Boolean(cfg.owner && cfg.repo && cfg.token);
+
+  if (!hasGithubConfig && !isLocalServer) {
     openGithubModal();
+    const ghStatus = document.getElementById("gh-test-status");
+    if (ghStatus) {
+      ghStatus.className = "status-msg error";
+      ghStatus.style.display = "block";
+      ghStatus.textContent = "⚠️ Ingresá tu Token de conexión para publicar todas las modificaciones en la tienda en línea.";
+    }
+    showAlert("⚠️ Configurá tu Token en ⚙️ Conexión para aplicar y publicar las modificaciones en línea.");
     return;
   }
 
@@ -5740,7 +5786,7 @@ async function applyAllModifications() {
   try {
     let photosUploaded = 0;
 
-    // 1. Subir imágenes pendientes de Productos (portadas, galería y dataUrls)
+    // 1. Subir/guardar imágenes pendientes de Productos (portadas, galería y dataUrls)
     for (let i = 0; i < currentProducts.length; i++) {
       const p = currentProducts[i];
       let img = p.image ? String(p.image).trim() : "";
@@ -5748,11 +5794,15 @@ async function applyAllModifications() {
       if (img.startsWith("data:")) {
         const slug = (p.name || `producto-${p.id}`).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
         const cleanFilename = `${slug || `producto-${p.id}`}.jpg`;
-        if (masterBtn) masterBtn.innerHTML = `⏳ Subiendo foto (${cleanFilename})...`;
-        saveImageFileToServer(cleanFilename, img);
-        const upRes = await uploadSinglePhotoToGithub(cleanFilename, img, cfg);
-        if (upRes.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-        if (upRes.ok) {
+        if (masterBtn) masterBtn.innerHTML = `⏳ Guardando foto (${cleanFilename})...`;
+        const localImgRes = isLocalServer ? await saveImageFileToServer(cleanFilename, img) : null;
+        let ghImgOk = false;
+        if (hasGithubConfig) {
+          const upRes = await uploadSinglePhotoToGithub(cleanFilename, img, cfg);
+          if (upRes.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+          ghImgOk = Boolean(upRes.ok);
+        }
+        if (ghImgOk || (localImgRes && localImgRes.ok)) {
           p.image = cleanFilename;
           if (Array.isArray(p.images)) {
             p.images = p.images.map(item => item === img ? cleanFilename : item);
@@ -5762,108 +5812,211 @@ async function applyAllModifications() {
       } else if (img && window.NISSA_IMAGE_CACHE && window.NISSA_IMAGE_CACHE[img] && window.NISSA_IMAGE_CACHE[img].startsWith("data:")) {
         const dataUrl = window.NISSA_IMAGE_CACHE[img];
         const cleanFilename = img.replace(/^(\.\/|\/)+/, "").replace(/^fotos\//, "");
-        if (masterBtn) masterBtn.innerHTML = `⏳ Subiendo foto (${cleanFilename})...`;
-        saveImageFileToServer(cleanFilename, dataUrl);
-        const upRes = await uploadSinglePhotoToGithub(cleanFilename, dataUrl, cfg);
-        if (upRes.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-        if (upRes.ok) photosUploaded++;
+        if (masterBtn) masterBtn.innerHTML = `⏳ Guardando foto (${cleanFilename})...`;
+        const localImgRes = isLocalServer ? await saveImageFileToServer(cleanFilename, dataUrl) : null;
+        let ghImgOk = false;
+        if (hasGithubConfig) {
+          const upRes = await uploadSinglePhotoToGithub(cleanFilename, dataUrl, cfg);
+          if (upRes.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+          ghImgOk = Boolean(upRes.ok);
+        }
+        if (ghImgOk || (localImgRes && localImgRes.ok)) photosUploaded++;
       }
 
       if (Array.isArray(p.images)) {
         for (let gIdx = 0; gIdx < p.images.length; gIdx++) {
           const gImg = String(p.images[gIdx] || "").trim();
-          if (gImg && gImg !== img && window.NISSA_IMAGE_CACHE && window.NISSA_IMAGE_CACHE[gImg] && window.NISSA_IMAGE_CACHE[gImg].startsWith("data:")) {
+          if (gImg.startsWith("data:")) {
+            const slug = (p.name || `producto-${p.id}`).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+            const cleanG = `${slug || `producto-${p.id}`}-gal-${gIdx + 1}.jpg`;
+            if (masterBtn) masterBtn.innerHTML = `⏳ Guardando galería (${cleanG})...`;
+            const localGRes = isLocalServer ? await saveImageFileToServer(cleanG, gImg) : null;
+            let ghGOk = false;
+            if (hasGithubConfig) {
+              const upG = await uploadSinglePhotoToGithub(cleanG, gImg, cfg);
+              if (upG.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+              ghGOk = Boolean(upG.ok);
+            }
+            if (ghGOk || (localGRes && localGRes.ok)) {
+              p.images[gIdx] = cleanG;
+              photosUploaded++;
+            }
+          } else if (gImg && gImg !== img && window.NISSA_IMAGE_CACHE && window.NISSA_IMAGE_CACHE[gImg] && window.NISSA_IMAGE_CACHE[gImg].startsWith("data:")) {
             const cleanG = gImg.replace(/^(\.\/|\/)+/, "").replace(/^fotos\//, "");
-            if (masterBtn) masterBtn.innerHTML = `⏳ Subiendo galería (${cleanG})...`;
-            saveImageFileToServer(cleanG, window.NISSA_IMAGE_CACHE[gImg]);
-            const upG = await uploadSinglePhotoToGithub(cleanG, window.NISSA_IMAGE_CACHE[gImg], cfg);
-            if (upG.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-            if (upG.ok) photosUploaded++;
+            if (masterBtn) masterBtn.innerHTML = `⏳ Guardando galería (${cleanG})...`;
+            const localGRes = isLocalServer ? await saveImageFileToServer(cleanG, window.NISSA_IMAGE_CACHE[gImg]) : null;
+            let ghGOk = false;
+            if (hasGithubConfig) {
+              const upG = await uploadSinglePhotoToGithub(cleanG, window.NISSA_IMAGE_CACHE[gImg], cfg);
+              if (upG.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+              ghGOk = Boolean(upG.ok);
+            }
+            if (ghGOk || (localGRes && localGRes.ok)) photosUploaded++;
           }
         }
       }
     }
 
-    // 2. Subir imagen de Banner si fue cargada nueva en Estética
-    if (currentSiteConfig.banner && typeof currentSiteConfig.banner.image === "string" && currentSiteConfig.banner.image.startsWith("data:")) {
+    // 2. Subir/guardar imagen de Banner si fue cargada nueva en Estética
+    if (currentSiteConfig && currentSiteConfig.banner && typeof currentSiteConfig.banner.image === "string" && currentSiteConfig.banner.image.startsWith("data:")) {
       const filename = (pendingBannerFileState && pendingBannerFileState.filename)
         ? pendingBannerFileState.filename
         : `banner-nissa-${Date.now()}.jpg`;
 
-      if (masterBtn) masterBtn.innerHTML = "⏳ Subiendo imagen del banner...";
-      saveImageFileToServer(filename, currentSiteConfig.banner.image);
-      const upBanner = await uploadSinglePhotoToGithub(filename, currentSiteConfig.banner.image, cfg);
-      if (upBanner.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-      currentSiteConfig.banner.image = `./fotos/${filename}`;
-      pendingBannerFileState = { dataUrl: "", filename: "" };
-      photosUploaded++;
+      if (masterBtn) masterBtn.innerHTML = "⏳ Guardando imagen del banner...";
+      const localBannerRes = isLocalServer ? await saveImageFileToServer(filename, currentSiteConfig.banner.image) : null;
+      let ghBannerOk = false;
+      if (hasGithubConfig) {
+        const upBanner = await uploadSinglePhotoToGithub(filename, currentSiteConfig.banner.image, cfg);
+        if (upBanner.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+        ghBannerOk = Boolean(upBanner.ok);
+      }
+      if (ghBannerOk || (localBannerRes && localBannerRes.ok)) {
+        currentSiteConfig.banner.image = `./fotos/${filename}`;
+        pendingBannerFileState = { dataUrl: "", filename: "" };
+        photosUploaded++;
+      }
     }
 
-    if (masterBtn) masterBtn.innerHTML = "⏳ Publicando cambios...";
+    if (masterBtn) masterBtn.innerHTML = hasGithubConfig ? "⏳ Publicando cambios..." : "⏳ Guardando cambios...";
 
     const updatedSections = [];
     const publishVersion = String(Date.now());
+    let anyLocalSaved = false;
+    let anyGithubSaved = false;
 
-    // 3. Publicar Productos (products.js) si cambió o si se re-aplica todo
+    // 3. Guardar/Publicar Productos (products.js) si cambió o si se re-aplica todo
     if (hasCatalogDraft || publishAllFallback || photosUploaded > 0) {
       const productsJsCode = generateProductsJsCode();
-      saveProductsFileToServer(productsJsCode);
-      const putProd = await upsertFileToGithub(
-        cfg,
-        cfg.path || "products.js",
-        productsJsCode,
-        `Aplicar modificaciones catálogo NISSA (${currentProducts.length} productos)`
-      );
-      if (putProd.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-      if (!putProd.ok) throw new Error(`Error al guardar ${cfg.path || "products.js"} (${putProd.status}): ${putProd.data?.message || putProd.statusText || ""}`);
-      localStorage.removeItem("nissa_catalog_draft");
-      originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
-      updatedSections.push("Productos");
+      const localProdOk = isLocalServer ? await saveProductsFileToServer(productsJsCode) : false;
+      if (localProdOk) anyLocalSaved = true;
+
+      let ghProdOk = false;
+      if (hasGithubConfig) {
+        const putProd = await upsertFileToGithub(
+          cfg,
+          cfg.path || "products.js",
+          productsJsCode,
+          `Aplicar modificaciones catálogo NISSA (${currentProducts.length} productos)`
+        );
+        if (putProd.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+        if (!putProd.ok) throw new Error(`Error al guardar ${cfg.path || "products.js"} (${putProd.status}): ${putProd.data?.message || putProd.statusText || ""}`);
+        ghProdOk = true;
+        anyGithubSaved = true;
+      }
+
+      if (ghProdOk || localProdOk) {
+        localStorage.removeItem("nissa_catalog_draft");
+        originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
+        updatedSections.push("Productos");
+      }
     }
 
-    // 4. Publicar Presupuestador (cotizador-data.js)
+    // 4. Guardar/Publicar Presupuestador (cotizador-data.js)
     if (hasCotizadorDraft || publishAllFallback) {
       const cotCode = generateCotizadorJsCode();
-      saveCotizadorFileToServer(cotCode);
-      const putCot = await upsertFileToGithub(
-        cfg,
-        "cotizador-data.js",
-        cotCode,
-        `Aplicar modificaciones presupuestador NISSA (${new Date().toLocaleDateString("es-AR")})`
-      );
-      if (putCot.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-      if (!putCot.ok) throw new Error(`Error al guardar cotizador-data.js (${putCot.status}): ${putCot.data?.message || putCot.statusText || ""}`);
-      localStorage.removeItem("nissa_cotizador_draft");
-      originalCotizadorBackup = JSON.parse(JSON.stringify(currentCotizador));
-      updatedSections.push("Presupuestador");
+      const localCotOk = isLocalServer ? await saveCotizadorFileToServer(cotCode) : false;
+      if (localCotOk) anyLocalSaved = true;
+
+      let ghCotOk = false;
+      if (hasGithubConfig) {
+        const putCot = await upsertFileToGithub(
+          cfg,
+          "cotizador-data.js",
+          cotCode,
+          `Aplicar modificaciones presupuestador NISSA (${new Date().toLocaleDateString("es-AR")})`
+        );
+        if (putCot.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+        if (!putCot.ok) throw new Error(`Error al guardar cotizador-data.js (${putCot.status}): ${putCot.data?.message || putCot.statusText || ""}`);
+        ghCotOk = true;
+        anyGithubSaved = true;
+      }
+
+      if (ghCotOk || localCotOk) {
+        localStorage.removeItem("nissa_cotizador_draft");
+        originalCotizadorBackup = JSON.parse(JSON.stringify(currentCotizador));
+        updatedSections.push("Presupuestador");
+      }
     }
 
-    // 5. Publicar Estética (site-config.js)
+    // 5. Guardar/Publicar Estética (site-config.js)
     if (hasSiteDraft || publishAllFallback) {
       const siteCode = generateSiteConfigJsCode();
-      saveSiteConfigFileToServer(siteCode);
-      const putSite = await upsertFileToGithub(
-        cfg,
-        "site-config.js",
-        siteCode,
-        `Aplicar modificaciones estética y diseño NISSA`
-      );
-      if (putSite.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-      if (!putSite.ok) throw new Error(`Error al guardar site-config.js (${putSite.status}): ${putSite.data?.message || putSite.statusText || ""}`);
-      localStorage.removeItem("nissa_site_config_draft");
-      originalSiteConfigBackup = JSON.parse(JSON.stringify(currentSiteConfig));
-      updatedSections.push("Estética");
+      const localSiteOk = isLocalServer ? await saveSiteConfigFileToServer(siteCode) : false;
+      if (localSiteOk) anyLocalSaved = true;
+
+      let ghSiteOk = false;
+      if (hasGithubConfig) {
+        const putSite = await upsertFileToGithub(
+          cfg,
+          "site-config.js",
+          siteCode,
+          `Aplicar modificaciones estética y diseño NISSA`
+        );
+        if (putSite.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+        if (!putSite.ok) throw new Error(`Error al guardar site-config.js (${putSite.status}): ${putSite.data?.message || putSite.statusText || ""}`);
+        ghSiteOk = true;
+        anyGithubSaved = true;
+      }
+
+      if (ghSiteOk || localSiteOk) {
+        localStorage.removeItem("nissa_site_config_draft");
+        originalSiteConfigBackup = JSON.parse(JSON.stringify(currentSiteConfig));
+        updatedSections.push("Estética");
+      }
     }
 
-    // 6. Actualizar version.json para invalidar caché en celulares inmediatamente
+    // 6. Guardar/Publicar Presupuestos a mano (manual-quotes.json)
+    if (Array.isArray(manualQuotesList)) {
+      const mqJson = JSON.stringify(manualQuotesList, null, 2) + "\n";
+      if (isLocalServer) {
+        const localMqOk = await saveManualQuotesToServer(manualQuotesList);
+        if (localMqOk) anyLocalSaved = true;
+      }
+      if (hasGithubConfig && (manualQuotesList.length > 0 || localStorage.getItem("nissa_manual_quotes_dirty"))) {
+        const putMq = await upsertFileToGithub(
+          cfg,
+          "manual-quotes.json",
+          mqJson,
+          `Actualizar presupuestos a mano (${manualQuotesList.length})`
+        );
+        if (putMq.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
+        if (putMq.ok) {
+          anyGithubSaved = true;
+          localStorage.removeItem("nissa_manual_quotes_dirty");
+        }
+      }
+    }
+
+    // 7. Actualizar version.json para invalidar caché en celulares inmediatamente
     const versionJsonContent = JSON.stringify({ version: publishVersion }, null, 2) + "\n";
-    saveVersionFileToServer(publishVersion);
-    await upsertFileToGithub(
-      cfg,
-      "version.json",
-      versionJsonContent,
-      `Actualizar versión de caché móvil (${publishVersion})`
-    );
+    if (isLocalServer) {
+      const localVerOk = await saveVersionFileToServer(publishVersion);
+      if (localVerOk) anyLocalSaved = true;
+    }
+    if (hasGithubConfig) {
+      await upsertFileToGithub(
+        cfg,
+        "version.json",
+        versionJsonContent,
+        `Actualizar versión de caché móvil (${publishVersion})`
+      );
+    }
+
+    if (!anyGithubSaved && !anyLocalSaved) {
+      if (!hasGithubConfig) {
+        openGithubModal();
+        const ghStatus = document.getElementById("gh-test-status");
+        if (ghStatus) {
+          ghStatus.className = "status-msg error";
+          ghStatus.style.display = "block";
+          ghStatus.textContent = "⚠️ Ingresá tu Token de conexión para aplicar y publicar las modificaciones en la tienda.";
+        }
+        showAlert("⚠️ Configurá tu Token en ⚙️ Conexión para publicar las modificaciones.");
+        return;
+      }
+      throw new Error("No se pudo guardar en el servidor ni en GitHub. Verificá tu conexión.");
+    }
 
     if (typeof window !== "undefined") {
       window.products = currentProducts;
@@ -5876,16 +6029,27 @@ async function applyAllModifications() {
     if (activeAdminSection === "products") renderProductsList();
     else if (activeAdminSection === "cotizador") renderCotizador();
     else if (activeAdminSection === "estetica") renderEstetica();
+    else if (activeAdminSection === "presupuestos") renderPresupuestosSection();
 
     const photoNote = photosUploaded > 0 ? ` · ${photosUploaded} foto(s)` : "";
     const detailNote = updatedSections.length > 0 ? ` (${updatedSections.join(", ")}${photoNote})` : "";
-    showAlert(`✓ ¡Modificaciones aplicadas y publicadas${detailNote}! Ya se reflejarán en celulares y PC sin caché viejo.`);
+    if (anyGithubSaved) {
+      showAlert(`✓ ¡Modificaciones aplicadas y publicadas${detailNote}! Ya se reflejarán en celulares y PC sin caché viejo.`);
+    } else {
+      showAlert(`✓ ¡Modificaciones aplicadas en la tienda${detailNote}! (Para publicar también en GitHub Pages, cargá tu token en ⚙️ Conexión.)`);
+    }
   } catch (err) {
     if (err && err.message === "UNAUTHORIZED_GITHUB") {
-      alert("⚠️ La clave de conexión expiró o no es válida. Por favor ingresala nuevamente en ⚙️ Conexión.");
       openGithubModal();
+      const ghStatus = document.getElementById("gh-test-status");
+      if (ghStatus) {
+        ghStatus.className = "status-msg error";
+        ghStatus.style.display = "block";
+        ghStatus.textContent = "⚠️ La clave de conexión expiró o no es válida. Ingresala nuevamente abajo.";
+      }
+      showAlert("⚠️ La clave de conexión expiró o no es válida. Actualizala en ⚙️ Conexión.");
     } else {
-      alert("No se pudieron aplicar algunas modificaciones: " + (err.message || err));
+      showAlert("⚠️ No se pudieron aplicar algunas modificaciones: " + (err && err.message ? err.message : err));
     }
   } finally {
     if (masterBtn) {
@@ -6050,6 +6214,837 @@ window.updateWarrantyPercentInput = updateWarrantyPercentInput;
 window.updateWarrantyLabelInput = updateWarrantyLabelInput;
 window.saveWarrantyAdjustmentsSettings = saveWarrantyAdjustmentsSettings;
 window.updateRepairPriceAndDiscount = updateRepairPriceAndDiscount;
+
+// ========================================================
+// 11. PRESUPUESTOS A MANO & ÓRDENES DE CELULARES
+// ========================================================
+function encodePayloadBase64Url(obj) {
+  const json = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodePayloadBase64Url(str) {
+  if (!str || typeof str !== "string") return null;
+  let b64 = str.trim().replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4) b64 += "=";
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const json = new TextDecoder().decode(bytes);
+  return JSON.parse(json);
+}
+
+function getStoreBaseUrl() {
+  if (typeof window === "undefined") return "https://nissa.tienda/";
+  const origin = window.location.origin || "";
+  const cleanPath = (window.location.pathname || "/").replace(/admin(\.html)?\/?$/i, "");
+  const normalizedPath = cleanPath.endsWith("/") ? cleanPath : cleanPath + "/";
+  return `${origin}${normalizedPath}`;
+}
+
+function buildManualQuoteShareUrl(quote) {
+  const waNumber = (currentSiteConfig && currentSiteConfig.brand && currentSiteConfig.brand.whatsappNumber)
+    || (currentCotizador && currentCotizador.whatsapp)
+    || "5491136620653";
+  const businessName = (currentSiteConfig && currentSiteConfig.brand && currentSiteConfig.brand.name)
+    || (currentCotizador && currentCotizador.businessName)
+    || "NISSA";
+
+  const compact = {
+    id: quote.id,
+    c: quote.code,
+    dt: quote.createdAt,
+    d: quote.device,
+    i: quote.issue || "",
+    w: quote.work,
+    p: Number(quote.price) || 0,
+    dp: Number(quote.deposit) || 0,
+    g: quote.warranty || "30 días de garantía",
+    t: quote.estimatedTime || "",
+    n: quote.notes || "",
+    cn: quote.clientName || "",
+    cp: quote.clientPhone || "",
+    bn: businessName,
+    wa: String(waNumber).replace(/\D/g, "")
+  };
+  const encoded = encodePayloadBase64Url(compact);
+  return `${getStoreBaseUrl()}?presupuesto=${encoded}`;
+}
+
+function persistManualQuotesLocal() {
+  try {
+    localStorage.setItem("nissa_manual_quotes", JSON.stringify(manualQuotesList));
+  } catch (e) {}
+}
+
+async function saveManualQuotesToServer(list) {
+  try {
+    const res = await fetch("/api/manual-quotes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quotes: list })
+    });
+    return Boolean(res && res.ok);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function saveSingleManualQuoteToServer(quote) {
+  try {
+    const res = await fetch("/api/manual-quotes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ quote })
+    });
+    return Boolean(res && res.ok);
+  } catch (e) {
+    return false;
+  }
+}
+
+async function deleteManualQuoteFromServer(id) {
+  try {
+    await fetch("/api/manual-quotes", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id })
+    });
+  } catch (e) {}
+}
+
+let manualQuotesLoadedOnce = false;
+async function loadInitialManualQuotes() {
+  if (!manualQuotesLoadedOnce) {
+    try {
+      const saved = localStorage.getItem("nissa_manual_quotes");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) manualQuotesList = parsed;
+      }
+    } catch (e) {}
+    manualQuotesLoadedOnce = true;
+  }
+
+  // Sincronizar con servidor local o archivo manual-quotes.json si existe
+  const isLocalServer = typeof window !== "undefined" && (
+    window.location.hostname === "localhost" ||
+    window.location.hostname === "127.0.0.1" ||
+    window.location.hostname.endsWith(".run.app")
+  );
+  try {
+    const endpoint = isLocalServer ? `/api/manual-quotes?nc=${Date.now()}` : `./manual-quotes.json?nc=${Date.now()}`;
+    const res = await fetch(endpoint, { cache: "no-store" });
+    if (res.ok) {
+      const data = await res.json();
+      const serverList = Array.isArray(data) ? data : (Array.isArray(data && data.quotes) ? data.quotes : null);
+      if (Array.isArray(serverList) && serverList.length > 0) {
+        // Mezclar priorizando respuestas de clientes aceptadas desde el servidor
+        const byId = new Map();
+        manualQuotesList.forEach(q => byId.set(String(q.id), q));
+        serverList.forEach(sq => {
+          const existing = byId.get(String(sq.id));
+          if (!existing) {
+            byId.set(String(sq.id), sq);
+          } else {
+            const merged = { ...existing, ...sq };
+            if (existing.clientAcceptance && !sq.clientAcceptance) {
+              merged.clientAcceptance = existing.clientAcceptance;
+              merged.status = existing.status;
+            }
+            byId.set(String(sq.id), merged);
+          }
+        });
+        manualQuotesList = Array.from(byId.values()).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+        persistManualQuotesLocal();
+      }
+    }
+  } catch (e) {}
+
+  // Verificar si llegó un link de aceptación desde WhatsApp (?ordenAceptada=...)
+  if (typeof window !== "undefined" && window.location && window.location.search) {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const imp = params.get("ordenAceptada");
+      if (imp) {
+        const ok = applyImportedQuoteObject(decodePayloadBase64Url(imp));
+        if (ok) {
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState({}, "", window.location.pathname);
+          }
+          switchAdminSection("presupuestos");
+          showAlert("✓ ¡Orden aceptada por el cliente importada con sus datos y clave/patrón!");
+          return;
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (activeAdminSection === "presupuestos") {
+    renderPresupuestosSection();
+  }
+}
+
+function getNextQuoteCode() {
+  const num = manualQuotesList.length + 1;
+  return `PRES-${String(num).padStart(3, "0")}`;
+}
+
+function getManualQuoteStatusLabel(status) {
+  switch (status) {
+    case "aceptado": return "✓ Aceptado";
+    case "reparando": return "🔧 En reparación";
+    case "listo": return "📱 Listo para retirar";
+    case "entregado": return "✓ Entregado";
+    default: return "⏳ Pendiente";
+  }
+}
+
+function renderPatternSvgMarkup(pattern) {
+  if (!Array.isArray(pattern) || pattern.length === 0) return "";
+  const coords = {
+    1: [20, 20], 2: [48, 20], 3: [76, 20],
+    4: [20, 48], 5: [48, 48], 6: [76, 48],
+    7: [20, 76], 8: [48, 76], 9: [76, 76]
+  };
+  const points = pattern
+    .map(n => coords[Number(n)])
+    .filter(Boolean)
+    .map(c => `${c[0]},${c[1]}`)
+    .join(" ");
+
+  const first = Number(pattern[0]);
+  const last = Number(pattern[pattern.length - 1]);
+
+  let dotsSvg = "";
+  for (let d = 1; d <= 9; d++) {
+    const [cx, cy] = coords[d];
+    const idx = pattern.indexOf(d);
+    const active = idx !== -1;
+    const isStart = d === first;
+    const isEnd = d === last && pattern.length > 1;
+    const fill = isStart ? "#16a34a" : (isEnd ? "#0f172a" : (active ? "#0284c7" : "#cbd5e1"));
+    const r = active ? 6 : 4;
+    dotsSvg += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" />`;
+    if (isStart) {
+      dotsSvg += `<circle cx="${cx}" cy="${cy}" r="10" fill="none" stroke="#16a34a" stroke-width="1.8" opacity="0.55" />`;
+    }
+  }
+
+  return `
+    <svg class="mq-pattern-svg" viewBox="0 0 96 96" aria-label="Patrón de desbloqueo ${pattern.join("-")}">
+      ${points ? `<polyline points="${points}" fill="none" stroke="#0284c7" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />` : ""}
+      ${dotsSvg}
+    </svg>
+  `;
+}
+
+function startNewManualQuote() {
+  editingManualQuoteId = null;
+  lastGeneratedQuoteId = null;
+  renderPresupuestosSection();
+  const input = document.getElementById("mq-device");
+  if (input) input.focus();
+}
+
+function editManualQuote(id) {
+  editingManualQuoteId = id;
+  lastGeneratedQuoteId = id;
+  renderPresupuestosSection();
+  const input = document.getElementById("mq-device");
+  if (input) input.focus();
+}
+
+function handleSaveManualQuote(e) {
+  if (e) e.preventDefault();
+  const device = (document.getElementById("mq-device")?.value || "").trim();
+  const issue = (document.getElementById("mq-issue")?.value || "").trim();
+  const work = (document.getElementById("mq-work")?.value || "").trim();
+  const price = Math.max(0, Number(document.getElementById("mq-price")?.value || 0));
+  const deposit = Math.max(0, Number(document.getElementById("mq-deposit")?.value || 0));
+  const warranty = (document.getElementById("mq-warranty")?.value || "").trim() || "30 días de garantía";
+  const estimatedTime = (document.getElementById("mq-time")?.value || "").trim();
+  const clientName = (document.getElementById("mq-client-name")?.value || "").trim();
+  const clientPhone = (document.getElementById("mq-client-phone")?.value || "").trim();
+  const notes = (document.getElementById("mq-notes")?.value || "").trim();
+
+  if (!device || !work || !price) {
+    showAlert("⚠️ Completá al menos el equipo, el trabajo a realizar y el precio.");
+    return;
+  }
+
+  let savedQuote = null;
+  if (editingManualQuoteId) {
+    const idx = manualQuotesList.findIndex(q => String(q.id) === String(editingManualQuoteId));
+    if (idx >= 0) {
+      manualQuotesList[idx] = {
+        ...manualQuotesList[idx],
+        device,
+        issue,
+        work,
+        price,
+        deposit,
+        warranty,
+        estimatedTime,
+        clientName,
+        clientPhone,
+        notes,
+        updatedAt: new Date().toISOString()
+      };
+      savedQuote = manualQuotesList[idx];
+    }
+  }
+
+  if (!savedQuote) {
+    const id = `mq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    savedQuote = {
+      id,
+      code: getNextQuoteCode(),
+      status: "pendiente",
+      createdAt: new Date().toISOString(),
+      device,
+      issue,
+      work,
+      price,
+      deposit,
+      warranty,
+      estimatedTime,
+      clientName,
+      clientPhone,
+      notes,
+      clientAcceptance: null
+    };
+    manualQuotesList.unshift(savedQuote);
+  }
+
+  lastGeneratedQuoteId = savedQuote.id;
+  editingManualQuoteId = savedQuote.id;
+  expandedManualQuotes.add(String(savedQuote.id));
+  persistManualQuotesLocal();
+  localStorage.setItem("nissa_manual_quotes_dirty", "1");
+  saveSingleManualQuoteToServer(savedQuote);
+
+  renderPresupuestosSection();
+  showAlert(`✓ Presupuesto ${savedQuote.code} listo. Copiá el link o envialo por WhatsApp al cliente.`);
+}
+
+function copyManualQuoteLink(id) {
+  const q = manualQuotesList.find(item => String(item.id) === String(id));
+  if (!q) return;
+  const link = buildManualQuoteShareUrl(q);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(link).then(() => {
+      showAlert(`✓ Link del presupuesto ${q.code} copiado al portapapeles.`);
+    }).catch(() => {
+      showAlert("Link generado: " + link);
+    });
+  } else {
+    showAlert("Link generado: " + link);
+  }
+}
+
+function getManualQuoteWhatsAppHref(id) {
+  const q = manualQuotesList.find(item => String(item.id) === String(id));
+  if (!q) return "#";
+  const link = buildManualQuoteShareUrl(q);
+  const businessName = (currentSiteConfig && currentSiteConfig.brand && currentSiteConfig.brand.name)
+    || (currentCotizador && currentCotizador.businessName)
+    || "NISSA";
+  const greeting = q.clientName ? `Hola ${q.clientName}! ` : "Hola! ";
+  const text = `${greeting}Te envío el presupuesto N° ${q.code} de *${businessName}* para tu *${q.device}*:\n` +
+    `• Trabajo: ${q.work}\n` +
+    `• Precio total: $${Number(q.price).toLocaleString("es-AR")}\n` +
+    (q.warranty ? `• Garantía: ${q.warranty}\n` : "") +
+    (q.estimatedTime ? `• Demora estimada: ${q.estimatedTime}\n` : "") +
+    `\nIngresá a este link para ver el detalle, aceptar el presupuesto y completar tus datos (y clave/patrón si hace falta para probarlo):\n${link}`;
+  const cleanPhone = String(q.clientPhone || "").replace(/\D/g, "");
+  return cleanPhone
+    ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
+    : `https://wa.me/?text=${encodeURIComponent(text)}`;
+}
+
+function updateManualQuoteStatus(id, newStatus) {
+  const q = manualQuotesList.find(item => String(item.id) === String(id));
+  if (!q) return;
+  q.status = newStatus;
+  persistManualQuotesLocal();
+  localStorage.setItem("nissa_manual_quotes_dirty", "1");
+  saveSingleManualQuoteToServer(q);
+  renderPresupuestosSection();
+  showAlert(`✓ Estado de ${q.code} actualizado a "${getManualQuoteStatusLabel(newStatus)}".`);
+}
+
+function deleteManualQuote(id) {
+  const q = manualQuotesList.find(item => String(item.id) === String(id));
+  if (!q) return;
+  manualQuotesList = manualQuotesList.filter(item => String(item.id) !== String(id));
+  if (editingManualQuoteId === id) editingManualQuoteId = null;
+  if (lastGeneratedQuoteId === id) lastGeneratedQuoteId = null;
+  persistManualQuotesLocal();
+  localStorage.setItem("nissa_manual_quotes_dirty", "1");
+  deleteManualQuoteFromServer(id);
+  renderPresupuestosSection();
+  showAlert(`Presupuesto ${q.code} eliminado.`);
+}
+
+function toggleManualQuoteAccordion(id, cardEl) {
+  const key = String(id);
+  if (expandedManualQuotes.has(key)) {
+    expandedManualQuotes.delete(key);
+    if (cardEl) cardEl.classList.add("is-collapsed");
+  } else {
+    expandedManualQuotes.add(key);
+    if (cardEl) cardEl.classList.remove("is-collapsed");
+  }
+}
+
+function toggleQuotePinReveal(id) {
+  const key = String(id);
+  if (revealedQuotePins.has(key)) revealedQuotePins.delete(key);
+  else revealedQuotePins.add(key);
+  renderPresupuestosSection();
+}
+
+function setManualQuoteStatusFilter(status) {
+  manualQuoteStatusFilter = status;
+  renderPresupuestosSection();
+}
+
+function handleManualQuoteSearch(val) {
+  manualQuoteSearchTerm = String(val || "").trim().toLowerCase();
+  renderPresupuestosSection();
+}
+
+function openImportQuoteModal() {
+  const modal = document.getElementById("modal-import-quote-response");
+  const ta = document.getElementById("import-quote-raw");
+  if (ta) ta.value = "";
+  if (modal) modal.style.display = "flex";
+}
+
+function closeImportQuoteModal() {
+  const modal = document.getElementById("modal-import-quote-response");
+  if (modal) modal.style.display = "none";
+}
+
+function applyImportedQuoteObject(payload) {
+  if (!payload || typeof payload !== "object" || !payload.id) return false;
+  const acceptance = payload.acceptance || payload.clientAcceptance || {
+    clientName: payload.cn || payload.clientName || "Cliente",
+    clientPhone: payload.cp || payload.clientPhone || "",
+    clientDni: payload.dni || "",
+    lockType: payload.lt || "none",
+    pin: payload.pin || "",
+    pattern: Array.isArray(payload.pat) ? payload.pat : [],
+    accessories: Array.isArray(payload.acc) ? payload.acc : [],
+    clientNotes: payload.cnotes || "",
+    acceptedAt: payload.at || new Date().toISOString()
+  };
+
+  const idx = manualQuotesList.findIndex(q => String(q.id) === String(payload.id));
+  if (idx >= 0) {
+    manualQuotesList[idx] = {
+      ...manualQuotesList[idx],
+      status: "aceptado",
+      clientName: acceptance.clientName || manualQuotesList[idx].clientName,
+      clientPhone: acceptance.clientPhone || manualQuotesList[idx].clientPhone,
+      clientAcceptance: acceptance,
+      acceptedAt: acceptance.acceptedAt || new Date().toISOString()
+    };
+    saveSingleManualQuoteToServer(manualQuotesList[idx]);
+  } else {
+    const newQ = {
+      id: payload.id,
+      code: payload.c || payload.code || getNextQuoteCode(),
+      status: "aceptado",
+      createdAt: payload.dt || new Date().toISOString(),
+      acceptedAt: acceptance.acceptedAt || new Date().toISOString(),
+      device: payload.d || payload.device || "Celular",
+      issue: payload.i || "",
+      work: payload.w || payload.work || "Reparación",
+      price: Number(payload.p || payload.price || 0),
+      deposit: Number(payload.dp || 0),
+      warranty: payload.g || "30 días de garantía",
+      estimatedTime: payload.t || "",
+      notes: payload.n || "",
+      clientName: acceptance.clientName || "",
+      clientPhone: acceptance.clientPhone || "",
+      clientAcceptance: acceptance
+    };
+    manualQuotesList.unshift(newQ);
+    saveSingleManualQuoteToServer(newQ);
+  }
+  expandedManualQuotes.add(String(payload.id));
+  persistManualQuotesLocal();
+  localStorage.setItem("nissa_manual_quotes_dirty", "1");
+  return true;
+}
+
+function handleImportQuoteResponse(e) {
+  if (e) e.preventDefault();
+  const raw = (document.getElementById("import-quote-raw")?.value || "").trim();
+  if (!raw) {
+    showAlert("⚠️ Pegá el link de comprobante o el mensaje recibido del cliente.");
+    return;
+  }
+
+  // 1. Intentar extraer parámetro ordenAceptada= de link o token directo
+  let imported = false;
+  const linkMatch = raw.match(/ordenAceptada=([A-Za-z0-9_-]+)/);
+  if (linkMatch && linkMatch[1]) {
+    try {
+      const obj = decodePayloadBase64Url(linkMatch[1]);
+      imported = applyImportedQuoteObject(obj);
+    } catch (err) {}
+  } else if (/^[A-Za-z0-9_-]{24,}$/.test(raw)) {
+    try {
+      const obj = decodePayloadBase64Url(raw);
+      imported = applyImportedQuoteObject(obj);
+    } catch (err) {}
+  }
+
+  // 2. Fallback: parsear texto plano de WhatsApp
+  if (!imported) {
+    const codeMatch = raw.match(/PRES-\d+/i);
+    const nameMatch = raw.match(/Cliente:\s*(.+)/i);
+    const phoneMatch = raw.match(/Tel[eé]fono:\s*(.+)/i);
+    const dniMatch = raw.match(/DNI:\s*(.+)/i);
+    const patMatch = raw.match(/Patr[oó]n:\s*([1-9](?:\s*[→>-]\s*[1-9])+)/i);
+    const pinMatch = raw.match(/Clave\s*\/\s*PIN:\s*(.+)/i);
+    const deviceMatch = raw.match(/Equipo:\s*(.+)/i);
+    const priceMatch = raw.match(/Total:\s*\$?\s*([\d.,]+)/i);
+
+    if (codeMatch || nameMatch) {
+      const targetCode = codeMatch ? codeMatch[0].toUpperCase() : null;
+      const existing = targetCode ? manualQuotesList.find(q => String(q.code).toUpperCase() === targetCode) : null;
+      const patternArr = patMatch ? patMatch[1].match(/[1-9]/g).map(Number) : [];
+      const pinVal = pinMatch ? pinMatch[1].trim() : "";
+      const lockType = patternArr.length > 0 ? "pattern" : (pinVal ? "pin" : "none");
+      const acceptance = {
+        clientName: nameMatch ? nameMatch[1].trim() : (existing?.clientName || "Cliente"),
+        clientPhone: phoneMatch ? phoneMatch[1].trim() : (existing?.clientPhone || ""),
+        clientDni: dniMatch ? dniMatch[1].trim() : "",
+        lockType,
+        pin: pinVal,
+        pattern: patternArr,
+        accessories: [],
+        clientNotes: "",
+        acceptedAt: new Date().toISOString()
+      };
+      if (existing) {
+        existing.status = "aceptado";
+        existing.clientName = acceptance.clientName;
+        existing.clientPhone = acceptance.clientPhone;
+        existing.clientAcceptance = acceptance;
+        existing.acceptedAt = acceptance.acceptedAt;
+        expandedManualQuotes.add(String(existing.id));
+        saveSingleManualQuoteToServer(existing);
+      } else {
+        const id = `mq_${Date.now().toString(36)}`;
+        const created = {
+          id,
+          code: targetCode || getNextQuoteCode(),
+          status: "aceptado",
+          createdAt: new Date().toISOString(),
+          acceptedAt: acceptance.acceptedAt,
+          device: deviceMatch ? deviceMatch[1].trim() : "Celular",
+          issue: "",
+          work: "Reparación aceptada",
+          price: priceMatch ? Number(priceMatch[1].replace(/\./g, "").replace(/,/g, "")) || 0 : 0,
+          deposit: 0,
+          warranty: "30 días de garantía",
+          estimatedTime: "",
+          notes: "",
+          clientName: acceptance.clientName,
+          clientPhone: acceptance.clientPhone,
+          clientAcceptance: acceptance
+        };
+        manualQuotesList.unshift(created);
+        expandedManualQuotes.add(String(id));
+        saveSingleManualQuoteToServer(created);
+      }
+      persistManualQuotesLocal();
+      localStorage.setItem("nissa_manual_quotes_dirty", "1");
+      imported = true;
+    }
+  }
+
+  if (!imported) {
+    showAlert("⚠️ No se pudo reconocer la orden en el texto pegado. Pegá el link completo o el mensaje de WhatsApp.");
+    return;
+  }
+
+  closeImportQuoteModal();
+  renderPresupuestosSection();
+  showAlert("✓ Respuesta del cliente importada y guardada.");
+}
+
+function renderPresupuestosSection() {
+  const container = document.getElementById("presupuestos-content-area");
+  if (!container) return;
+
+  const editingQuote = editingManualQuoteId
+    ? manualQuotesList.find(q => String(q.id) === String(editingManualQuoteId))
+    : null;
+  const activeShareQuote = lastGeneratedQuoteId
+    ? manualQuotesList.find(q => String(q.id) === String(lastGeneratedQuoteId))
+    : editingQuote;
+
+  const filtered = manualQuotesList.filter(q => {
+    if (manualQuoteStatusFilter !== "todos" && q.status !== manualQuoteStatusFilter) return false;
+    if (!manualQuoteSearchTerm) return true;
+    const hay = `${q.code} ${q.device} ${q.work} ${q.clientName || ""} ${(q.clientAcceptance && q.clientAcceptance.clientName) || ""} ${q.clientPhone || ""}`.toLowerCase();
+    return hay.includes(manualQuoteSearchTerm);
+  });
+
+  const shareUrl = activeShareQuote ? buildManualQuoteShareUrl(activeShareQuote) : "";
+  const waHref = activeShareQuote ? getManualQuoteWhatsAppHref(activeShareQuote.id) : "#";
+
+  const listHtml = filtered.length === 0
+    ? `<div class="empty-state" style="padding: 28px 16px;">
+         <h3>${manualQuotesList.length === 0 ? "Todavía no creaste presupuestos a mano" : "Sin coincidencias"}</h3>
+         <p>${manualQuotesList.length === 0 ? "Completá el formulario de la izquierda para generar tu primer link de presupuesto." : "Probá cambiando el filtro o el texto de búsqueda."}</p>
+       </div>`
+    : filtered.map(q => {
+        const isExpanded = expandedManualQuotes.has(String(q.id));
+        const acc = q.clientAcceptance;
+        const displayName = (acc && acc.clientName) || q.clientName || "Sin asignar";
+        const dateStr = q.createdAt ? new Date(q.createdAt).toLocaleDateString("es-AR") : "";
+        const pinRevealed = revealedQuotePins.has(String(q.id));
+        const qLink = buildManualQuoteShareUrl(q);
+        const qWa = getManualQuoteWhatsAppHref(q.id);
+
+        let securityHtml = `<p style="font-size:12.5px; color:#64748b; margin:0;">El cliente aún no completó sus datos ni aceptó el presupuesto.</p>`;
+        if (acc) {
+          let lockDetail = `<span style="color:#475569;">Sin clave / lo entrega desbloqueado</span>`;
+          if (acc.lockType === "pattern" && Array.isArray(acc.pattern) && acc.pattern.length > 0) {
+            lockDetail = `
+              <div>
+                <div style="font-size:12.5px; font-weight:800; color:#0f172a;">Patrón: ${acc.pattern.join(" → ")}</div>
+                <div class="mq-pattern-preview-wrap">
+                  ${renderPatternSvgMarkup(acc.pattern)}
+                  <span style="font-size:11.5px; color:#64748b; line-height:1.4;">Punto verde = inicio del trazo.<br>Seguí los números en orden.</span>
+                </div>
+              </div>
+            `;
+          } else if (acc.lockType === "pin" && acc.pin) {
+            const safePin = escapeHtml(acc.pin);
+            const masked = "•".repeat(Math.min(Math.max(acc.pin.length, 4), 10));
+            lockDetail = `
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="font-family:monospace; font-size:14px; letter-spacing:0.06em;">${pinRevealed ? safePin : masked}</strong>
+                <button type="button" class="btn btn-xs btn-outline" onclick="toggleQuotePinReveal('${escapeHtml(q.id)}')">${pinRevealed ? "Ocultar" : "Ver clave"}</button>
+              </div>
+            `;
+          }
+
+          securityHtml = `
+            <div class="mq-kv"><span>Cliente</span><strong>${escapeHtml(acc.clientName || "-")}</strong></div>
+            <div class="mq-kv"><span>Teléfono</span><strong>${escapeHtml(acc.clientPhone || "-")}</strong></div>
+            ${acc.clientDni ? `<div class="mq-kv"><span>DNI</span><strong>${escapeHtml(acc.clientDni)}</strong></div>` : ""}
+            ${Array.isArray(acc.accessories) && acc.accessories.length ? `<div class="mq-kv"><span>Entrega</span><strong>${escapeHtml(acc.accessories.join(", "))}</strong></div>` : ""}
+            ${acc.clientNotes ? `<div class="mq-kv"><span>Notas</span><strong>${escapeHtml(acc.clientNotes)}</strong></div>` : ""}
+            <div style="margin-top:8px; padding-top:8px; border-top:1px solid rgba(15,23,42,0.08);">
+              <div style="font-size:11.5px; font-weight:700; color:#475569; margin-bottom:4px;">Desbloqueo del equipo:</div>
+              ${lockDetail}
+            </div>
+          `;
+        }
+
+        return `
+          <div class="model-card model-accordion ${isExpanded ? "" : "is-collapsed"}" data-mq-id="${escapeHtml(q.id)}">
+            <div class="model-card-header" onclick="toggleManualQuoteAccordion('${escapeHtml(q.id)}', this.parentElement)">
+              <div>
+                <div class="model-title">
+                  <span class="model-accordion-chevron" aria-hidden="true">▸</span>
+                  <span>${escapeHtml(q.code)} · ${escapeHtml(q.device)}</span>
+                </div>
+                <div class="mq-card-header-meta">
+                  <span class="mq-status-text st-${escapeHtml(q.status || "pendiente")}">${getManualQuoteStatusLabel(q.status)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>$${Number(q.price || 0).toLocaleString("es-AR")}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>${escapeHtml(displayName)}</span>
+                  ${dateStr ? `<span aria-hidden="true">·</span><span>${escapeHtml(dateStr)}</span>` : ""}
+                </div>
+              </div>
+              <div class="model-actions" onclick="event.stopPropagation()">
+                <button type="button" class="btn btn-xs btn-outline" onclick="copyManualQuoteLink('${escapeHtml(q.id)}')">📋 Link</button>
+                <a href="${escapeHtml(qWa)}" target="_blank" rel="noopener" class="btn btn-xs btn-success" style="text-decoration:none;">💬 WhatsApp</a>
+              </div>
+            </div>
+
+            <div class="model-accordion-body">
+              <div class="mq-detail-grid">
+                <div class="mq-detail-block">
+                  <h4>Detalle técnico</h4>
+                  <div class="mq-kv"><span>Equipo</span><strong>${escapeHtml(q.device)}</strong></div>
+                  ${q.issue ? `<div class="mq-kv"><span>Falla</span><strong>${escapeHtml(q.issue)}</strong></div>` : ""}
+                  <div class="mq-kv"><span>Trabajo</span><strong>${escapeHtml(q.work)}</strong></div>
+                  <div class="mq-kv"><span>Precio total</span><strong>$${Number(q.price || 0).toLocaleString("es-AR")}</strong></div>
+                  ${Number(q.deposit) > 0 ? `<div class="mq-kv"><span>Seña</span><strong>$${Number(q.deposit).toLocaleString("es-AR")}</strong></div>` : ""}
+                  ${q.warranty ? `<div class="mq-kv"><span>Garantía</span><strong>${escapeHtml(q.warranty)}</strong></div>` : ""}
+                  ${q.estimatedTime ? `<div class="mq-kv"><span>Demora</span><strong>${escapeHtml(q.estimatedTime)}</strong></div>` : ""}
+                  ${q.notes ? `<div class="mq-kv"><span>Obs.</span><strong>${escapeHtml(q.notes)}</strong></div>` : ""}
+                </div>
+
+                <div class="mq-detail-block">
+                  <h4>Datos del cliente y desbloqueo</h4>
+                  ${securityHtml}
+                </div>
+              </div>
+
+              <div class="mq-card-footer-actions">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <label style="font-size:12px; font-weight:700; color:#475569;">Estado:</label>
+                  <select style="width:auto; padding:5px 10px; font-size:12.5px;" onchange="updateManualQuoteStatus('${escapeHtml(q.id)}', this.value)">
+                    <option value="pendiente" ${q.status === "pendiente" ? "selected" : ""}>⏳ Pendiente</option>
+                    <option value="aceptado" ${q.status === "aceptado" ? "selected" : ""}>✓ Aceptado</option>
+                    <option value="reparando" ${q.status === "reparando" ? "selected" : ""}>🔧 En reparación</option>
+                    <option value="listo" ${q.status === "listo" ? "selected" : ""}>📱 Listo para retirar</option>
+                    <option value="entregado" ${q.status === "entregado" ? "selected" : ""}>✓ Entregado</option>
+                  </select>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  <a href="${escapeHtml(qLink)}" target="_blank" rel="noopener" class="btn btn-xs btn-secondary" style="text-decoration:none;">👁️ Ver vista cliente</a>
+                  <button type="button" class="btn btn-xs btn-outline" onclick="editManualQuote('${escapeHtml(q.id)}')">✏️ Editar</button>
+                  <button type="button" class="btn btn-xs btn-danger-ghost" onclick="deleteManualQuote('${escapeHtml(q.id)}')">🗑️ Eliminar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+  container.innerHTML = `
+    <div class="mq-layout">
+      <div class="mq-panel">
+        <h3 class="mq-panel-title">${editingQuote ? `Editar ${escapeHtml(editingQuote.code)}` : "Nuevo presupuesto a mano"}</h3>
+        <p class="mq-panel-sub">Completá los datos de la reparación para generar el link compartible.</p>
+
+        <form onsubmit="handleSaveManualQuote(event)">
+          <div class="form-group">
+            <label for="mq-device">Equipo / Celular <span class="req">*</span></label>
+            <input type="text" id="mq-device" required placeholder="Ej: iPhone 13 Pro / Samsung A54" value="${escapeHtml(editingQuote ? editingQuote.device : "")}">
+          </div>
+
+          <div class="form-group">
+            <label for="mq-issue">Falla / Diagnóstico</label>
+            <input type="text" id="mq-issue" placeholder="Ej: Pantalla trizada sin imagen, pin con falso contacto" value="${escapeHtml(editingQuote ? editingQuote.issue : "")}">
+          </div>
+
+          <div class="form-group">
+            <label for="mq-work">Trabajo / Repuesto a realizar <span class="req">*</span></label>
+            <input type="text" id="mq-work" required placeholder="Ej: Cambio de módulo OLED original + sellado" value="${escapeHtml(editingQuote ? editingQuote.work : "")}">
+          </div>
+
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="mq-price">Precio total ($ ARS) <span class="req">*</span></label>
+              <input type="number" id="mq-price" required min="0" step="100" placeholder="95000" value="${editingQuote ? Number(editingQuote.price || 0) : ""}">
+            </div>
+            <div class="form-group">
+              <label for="mq-deposit">Seña ($ ARS opcional)</label>
+              <input type="number" id="mq-deposit" min="0" step="100" placeholder="0" value="${editingQuote ? Number(editingQuote.deposit || 0) : ""}">
+            </div>
+          </div>
+
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="mq-warranty">Garantía</label>
+              <input type="text" id="mq-warranty" placeholder="Ej: 30 días / 90 días / Sin garantía" value="${escapeHtml(editingQuote ? editingQuote.warranty : "30 días de garantía")}">
+            </div>
+            <div class="form-group">
+              <label for="mq-time">Demora estimada</label>
+              <input type="text" id="mq-time" placeholder="Ej: En el día (2 a 3 hs)" value="${escapeHtml(editingQuote ? editingQuote.estimatedTime : "")}">
+            </div>
+          </div>
+
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="mq-client-name">Nombre del cliente (opcional)</label>
+              <input type="text" id="mq-client-name" placeholder="Lo completa el cliente si se deja vacío" value="${escapeHtml(editingQuote ? editingQuote.clientName : "")}">
+            </div>
+            <div class="form-group">
+              <label for="mq-client-phone">WhatsApp cliente (opcional)</label>
+              <input type="text" id="mq-client-phone" placeholder="Ej: 5491122334455" value="${escapeHtml(editingQuote ? editingQuote.clientPhone : "")}">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="mq-notes">Observaciones y aclaraciones</label>
+            <textarea id="mq-notes" rows="2" placeholder="Ej: Sujeto a verificación de placa. Se requiere clave o patrón para testeo posterior.">${escapeHtml(editingQuote ? editingQuote.notes : "")}</textarea>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary" style="flex:1;">
+              ${editingQuote ? "✓ Actualizar presupuesto y link" : "✓ Generar presupuesto y link"}
+            </button>
+            ${editingQuote ? `<button type="button" class="btn btn-secondary" onclick="startNewManualQuote()">Nuevo</button>` : ""}
+          </div>
+        </form>
+
+        ${activeShareQuote ? `
+          <div class="mq-share-box">
+            <div style="font-size:12.5px; font-weight:800; color:#0f172a;">Link listo para enviar (${escapeHtml(activeShareQuote.code)})</div>
+            <div class="mq-share-url-row">
+              <input type="text" readonly value="${escapeHtml(shareUrl)}" onclick="this.select()">
+            </div>
+            <div class="mq-share-actions">
+              <button type="button" class="btn btn-sm btn-primary" onclick="copyManualQuoteLink('${escapeHtml(activeShareQuote.id)}')">📋 Copiar link</button>
+              <a href="${escapeHtml(waHref)}" target="_blank" rel="noopener" class="btn btn-sm btn-success" style="text-decoration:none;">💬 Enviar por WhatsApp</a>
+              <a href="${escapeHtml(shareUrl)}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" style="text-decoration:none;">👁️ Vista cliente</a>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+
+      <div class="mq-panel">
+        <div class="mq-list-toolbar">
+          <div>
+            <h3 class="mq-panel-title" style="margin:0;">Presupuestos y órdenes (${filtered.length})</h3>
+          </div>
+          <div class="mq-status-tabs">
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "todos" ? "active" : ""}" onclick="setManualQuoteStatusFilter('todos')">Todos</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "pendiente" ? "active" : ""}" onclick="setManualQuoteStatusFilter('pendiente')">Pendientes</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "aceptado" ? "active" : ""}" onclick="setManualQuoteStatusFilter('aceptado')">Aceptados</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "reparando" ? "active" : ""}" onclick="setManualQuoteStatusFilter('reparando')">En taller</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "listo" ? "active" : ""}" onclick="setManualQuoteStatusFilter('listo')">Listos</button>
+          </div>
+        </div>
+
+        <div class="search-wrap" style="margin-bottom: 14px; max-width: 100%;">
+          <span class="search-icon">🔍</span>
+          <input type="text" placeholder="Buscar por código, cliente, celular o trabajo..." value="${escapeHtml(manualQuoteSearchTerm)}" oninput="handleManualQuoteSearch(this.value)">
+        </div>
+
+        <div class="mq-quotes-list">
+          ${listHtml}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// Exports de Presupuestos a mano
+window.renderPresupuestosSection = renderPresupuestosSection;
+window.startNewManualQuote = startNewManualQuote;
+window.editManualQuote = editManualQuote;
+window.handleSaveManualQuote = handleSaveManualQuote;
+window.copyManualQuoteLink = copyManualQuoteLink;
+window.updateManualQuoteStatus = updateManualQuoteStatus;
+window.deleteManualQuote = deleteManualQuote;
+window.toggleManualQuoteAccordion = toggleManualQuoteAccordion;
+window.toggleQuotePinReveal = toggleQuotePinReveal;
+window.setManualQuoteStatusFilter = setManualQuoteStatusFilter;
+window.handleManualQuoteSearch = handleManualQuoteSearch;
+window.openImportQuoteModal = openImportQuoteModal;
+window.closeImportQuoteModal = closeImportQuoteModal;
+window.handleImportQuoteResponse = handleImportQuoteResponse;
+
 
 
 

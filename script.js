@@ -548,9 +548,12 @@ function goToTermsPage() {
   const productoSection = document.getElementById("producto-section");
   if (nav) nav.classList.remove("active");
 
+  const presupuestoSection = document.getElementById("presupuesto-cliente-section");
+
   if (mainContent && terminosSection) {
     mainContent.style.display = "none";
     if (productoSection) productoSection.style.display = "none";
+    if (presupuestoSection) presupuestoSection.style.display = "none";
     terminosSection.style.display = "block";
     document.title = "Términos y Condiciones - NISSA";
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -573,17 +576,20 @@ function goToMainPage(targetHash) {
   const mainContent = document.getElementById("main-content");
   const terminosSection = document.getElementById("terminos-section");
   const productoSection = document.getElementById("producto-section");
+  const presupuestoSection = document.getElementById("presupuesto-cliente-section");
   if (nav) nav.classList.remove("active");
 
   if (mainContent) {
     if (productoSection) productoSection.style.display = "none";
     if (terminosSection) terminosSection.style.display = "none";
+    if (presupuestoSection) presupuestoSection.style.display = "none";
     mainContent.style.display = "block";
     document.title = "NISSA - Tienda Online y Servicio Técnico";
     currentModalProduct = null;
 
     try {
-      const cleanUrl = targetHash ? `/${targetHash}` : "/#inicio";
+      const basePath = (window.location.pathname || "/").replace(/\/producto\/.*$/i, "/").replace(/\/terminos-y-condiciones\/?$/i, "/");
+      const cleanUrl = targetHash ? `${basePath}${targetHash}` : `${basePath}#inicio`;
       window.history.pushState(null, "NISSA", cleanUrl);
     } catch (e) {
       window.location.hash = targetHash || "#inicio";
@@ -619,11 +625,13 @@ function goToProductPage(productId, updateUrl = true) {
   const mainContent = document.getElementById("main-content");
   const terminosSection = document.getElementById("terminos-section");
   const productoSection = document.getElementById("producto-section");
+  const presupuestoSection = document.getElementById("presupuesto-cliente-section");
 
   if (nav) nav.classList.remove("active");
 
   if (mainContent) mainContent.style.display = "none";
   if (terminosSection) terminosSection.style.display = "none";
+  if (presupuestoSection) presupuestoSection.style.display = "none";
   if (productoSection) productoSection.style.display = "block";
 
   renderProductModalContent();
@@ -645,10 +653,30 @@ function goToProductPage(productId, updateUrl = true) {
 function checkRoute() {
   const pathname = window.location.pathname || "";
   const hash = window.location.hash || "";
+  const searchParams = new URLSearchParams(window.location.search || "");
   const mainContent = document.getElementById("main-content");
   const terminosSection = document.getElementById("terminos-section");
   const productoSection = document.getElementById("producto-section");
+  const presupuestoSection = document.getElementById("presupuesto-cliente-section");
   if (nav) nav.classList.remove("active");
+
+  // 0. Verificar si llegó un link de presupuesto a mano (?presupuesto=... o ?orden=...)
+  const quoteParam = searchParams.get("presupuesto") || searchParams.get("orden");
+  if (quoteParam && presupuestoSection) {
+    if (mainContent) mainContent.style.display = "none";
+    if (productoSection) productoSection.style.display = "none";
+    if (terminosSection) terminosSection.style.display = "none";
+    presupuestoSection.style.display = "block";
+    document.title = "Presupuesto de Reparación - NISSA";
+    window.scrollTo(0, 0);
+    currentModalProduct = null;
+    if (typeof renderClientQuoteFromToken === "function") {
+      renderClientQuoteFromToken(quoteParam);
+    }
+    return;
+  }
+
+  if (presupuestoSection) presupuestoSection.style.display = "none";
 
   // 1. Verificar si la ruta es Términos y Condiciones
   const isTerms = pathname.includes("terminos") || hash.includes("terminos");
@@ -670,7 +698,6 @@ function checkRoute() {
   }
 
   if (!prodId) {
-    const searchParams = new URLSearchParams(window.location.search);
     prodId = searchParams.get("producto") || searchParams.get("p") || searchParams.get("id");
   }
 
@@ -1537,6 +1564,629 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+// ========================================================
+// PRESUPUESTO A MANO PARA CLIENTE & PATRÓN DE DESBLOQUEO 3x3
+// ========================================================
+let activeClientQuote = null;
+let activeClientLockType = "pattern"; // "pattern" | "pin" | "none"
+let activeClientPattern = [];
+let activeClientPinVisible = false;
+let activeClientReceiptText = "";
+
+const CLIENT_PATTERN_COORDS = {
+  1: [40, 40], 2: [120, 40], 3: [200, 40],
+  4: [40, 120], 5: [120, 120], 6: [200, 120],
+  7: [40, 200], 8: [120, 200], 9: [200, 200]
+};
+
+const CLIENT_PATTERN_MIDPOINTS = {
+  "1-3": 2, "3-1": 2,
+  "4-6": 5, "6-4": 5,
+  "7-9": 8, "9-7": 8,
+  "1-7": 4, "7-1": 4,
+  "2-8": 5, "8-2": 5,
+  "3-9": 6, "9-3": 6,
+  "1-9": 5, "9-1": 5,
+  "3-7": 5, "7-3": 5
+};
+
+function encodeQuotePayloadBase64Url(obj) {
+  const json = JSON.stringify(obj);
+  const bytes = new TextEncoder().encode(json);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeQuotePayloadBase64Url(str) {
+  if (!str || typeof str !== "string") return null;
+  let b64 = str.trim().replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4) b64 += "=";
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const json = new TextDecoder().decode(bytes);
+  return JSON.parse(json);
+}
+
+function getStoreRootUrl() {
+  if (typeof window === "undefined") return "https://nissa.tienda/";
+  const origin = window.location.origin || "";
+  const cleanPath = (window.location.pathname || "/").replace(/index\.html$/i, "");
+  const normalizedPath = cleanPath.endsWith("/") ? cleanPath : cleanPath + "/";
+  return `${origin}${normalizedPath}`;
+}
+
+function renderClientPatternPreviewSvg(pattern) {
+  if (!Array.isArray(pattern) || pattern.length === 0) return "";
+  const coords = {
+    1: [20, 20], 2: [48, 20], 3: [76, 20],
+    4: [20, 48], 5: [48, 48], 6: [76, 48],
+    7: [20, 76], 8: [48, 76], 9: [76, 76]
+  };
+  const pts = pattern.map(n => coords[Number(n)]).filter(Boolean).map(c => `${c[0]},${c[1]}`).join(" ");
+  const first = Number(pattern[0]);
+  const last = Number(pattern[pattern.length - 1]);
+  let circles = "";
+  for (let d = 1; d <= 9; d++) {
+    const [cx, cy] = coords[d];
+    const active = pattern.includes(d);
+    const isStart = d === first;
+    const isEnd = d === last && pattern.length > 1;
+    const fill = isStart ? "#16a34a" : (isEnd ? "#0f172a" : (active ? "#0284c7" : "#cbd5e1"));
+    circles += `<circle cx="${cx}" cy="${cy}" r="${active ? 6 : 4}" fill="${fill}" />`;
+    if (isStart) {
+      circles += `<circle cx="${cx}" cy="${cy}" r="10" fill="none" stroke="#16a34a" stroke-width="1.8" opacity="0.55" />`;
+    }
+  }
+  return `<svg width="96" height="96" viewBox="0 0 96 96" style="background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;flex-shrink:0;" aria-label="Patrón ${pattern.join("-")}">${pts ? `<polyline points="${pts}" fill="none" stroke="#0284c7" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` : ""}${circles}</svg>`;
+}
+
+function addPatternDotWithMidpoint(dotNum) {
+  const num = Number(dotNum);
+  if (!num || num < 1 || num > 9) return false;
+  if (activeClientPattern.includes(num)) return false;
+
+  if (activeClientPattern.length > 0) {
+    const prev = activeClientPattern[activeClientPattern.length - 1];
+    const mid = CLIENT_PATTERN_MIDPOINTS[`${prev}-${num}`];
+    if (mid && !activeClientPattern.includes(mid)) {
+      activeClientPattern.push(mid);
+    }
+  }
+  activeClientPattern.push(num);
+  return true;
+}
+
+function updateClientPatternVisuals() {
+  const svg = document.getElementById("mq-pattern-lines");
+  const seqText = document.getElementById("mq-pattern-seq-text");
+  const dots = document.querySelectorAll(".mq-pattern-dot");
+
+  dots.forEach(btn => {
+    const dotId = Number(btn.dataset.dot);
+    const idx = activeClientPattern.indexOf(dotId);
+    const isActive = idx !== -1;
+    const isStart = idx === 0;
+    btn.classList.toggle("is-active", isActive);
+    btn.classList.toggle("is-start", isStart);
+
+    const existingTag = btn.querySelector(".mq-pattern-order-tag");
+    if (isActive) {
+      if (existingTag) {
+        existingTag.textContent = String(idx + 1);
+      } else {
+        const tag = document.createElement("span");
+        tag.className = "mq-pattern-order-tag";
+        tag.textContent = String(idx + 1);
+        btn.appendChild(tag);
+      }
+    } else if (existingTag) {
+      existingTag.remove();
+    }
+  });
+
+  if (svg) {
+    const pts = activeClientPattern
+      .map(n => CLIENT_PATTERN_COORDS[Number(n)])
+      .filter(Boolean)
+      .map(c => `${c[0]},${c[1]}`)
+      .join(" ");
+    svg.innerHTML = pts
+      ? `<polyline points="${pts}" fill="none" stroke="#0284c7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.78" />`
+      : "";
+  }
+
+  if (seqText) {
+    seqText.textContent = activeClientPattern.length > 0
+      ? `Secuencia: ${activeClientPattern.join(" → ")}`
+      : "Deslizá el dedo o tocá los puntos en orden";
+  }
+}
+
+function initClientPatternPadEvents() {
+  const pad = document.getElementById("mq-pattern-pad");
+  if (!pad) return;
+
+  let isDrawing = false;
+  let draggedInStroke = false;
+
+  const getDotFromPoint = (clientX, clientY) => {
+    const el = document.elementFromPoint(clientX, clientY);
+    if (!el) return null;
+    const dotBtn = el.closest ? el.closest(".mq-pattern-dot") : null;
+    return dotBtn ? Number(dotBtn.dataset.dot) : null;
+  };
+
+  pad.addEventListener("pointerdown", (e) => {
+    const dot = getDotFromPoint(e.clientX, e.clientY);
+    if (!dot) return;
+    if (e.cancelable) e.preventDefault();
+    isDrawing = true;
+    draggedInStroke = false;
+
+    // Si ya hay un patrón completo dibujado y toca empezar otro trazo nuevo, reiniciar
+    if (activeClientPattern.length >= 2 && activeClientPattern[activeClientPattern.length - 1] !== dot) {
+      if (pad.dataset.completedStroke === "1") {
+        activeClientPattern = [];
+        pad.dataset.completedStroke = "0";
+      }
+    }
+
+    if (addPatternDotWithMidpoint(dot)) {
+      updateClientPatternVisuals();
+    }
+  });
+
+  pad.addEventListener("pointermove", (e) => {
+    if (!isDrawing) return;
+    if (e.cancelable) e.preventDefault();
+    const dot = getDotFromPoint(e.clientX, e.clientY);
+    if (dot && addPatternDotWithMidpoint(dot)) {
+      draggedInStroke = true;
+      updateClientPatternVisuals();
+    }
+  });
+
+  const endStroke = () => {
+    if (!isDrawing) return;
+    isDrawing = false;
+    if (draggedInStroke || activeClientPattern.length >= 4) {
+      pad.dataset.completedStroke = "1";
+    }
+  };
+
+  window.addEventListener("pointerup", endStroke);
+  pad.addEventListener("pointercancel", endStroke);
+  updateClientPatternVisuals();
+}
+
+function resetClientPattern() {
+  activeClientPattern = [];
+  const pad = document.getElementById("mq-pattern-pad");
+  if (pad) pad.dataset.completedStroke = "0";
+  updateClientPatternVisuals();
+}
+
+function setClientLockType(lockType) {
+  activeClientLockType = lockType;
+  document.querySelectorAll(".mq-lock-tab").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.lockType === lockType);
+  });
+  const patternWrap = document.getElementById("mq-lock-pattern-wrap");
+  const pinWrap = document.getElementById("mq-lock-pin-wrap");
+  const noneWrap = document.getElementById("mq-lock-none-wrap");
+  if (patternWrap) patternWrap.style.display = lockType === "pattern" ? "flex" : "none";
+  if (pinWrap) pinWrap.style.display = lockType === "pin" ? "block" : "none";
+  if (noneWrap) noneWrap.style.display = lockType === "none" ? "block" : "none";
+}
+
+function toggleClientPinVisibility() {
+  activeClientPinVisible = !activeClientPinVisible;
+  const input = document.getElementById("mqc-pin-input");
+  const btn = document.getElementById("mqc-pin-toggle-btn");
+  if (input) input.type = activeClientPinVisible ? "text" : "password";
+  if (btn) btn.textContent = activeClientPinVisible ? "Ocultar" : "Ver";
+}
+
+function toggleClientMiniTerms() {
+  const box = document.getElementById("mqc-terms-mini");
+  if (!box) return;
+  box.style.display = box.style.display === "none" ? "block" : "none";
+}
+
+function copyClientQuoteReceipt() {
+  if (!activeClientReceiptText) return;
+  const btn = document.getElementById("mqc-copy-receipt-btn");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(activeClientReceiptText).then(() => {
+      if (btn) {
+        btn.textContent = "✓ Comprobante copiado";
+        setTimeout(() => { if (btn) btn.textContent = "📋 Copiar comprobante"; }, 2200);
+      }
+    }).catch(() => {});
+  }
+}
+
+async function submitClientQuoteAcceptance(e) {
+  if (e) e.preventDefault();
+  if (!activeClientQuote) return;
+
+  const errorBox = document.getElementById("mqc-form-error");
+  const showFormError = (msg) => {
+    if (errorBox) {
+      errorBox.textContent = msg;
+      errorBox.style.display = "block";
+      errorBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
+  if (errorBox) errorBox.style.display = "none";
+
+  const clientName = (document.getElementById("mqc-name")?.value || "").trim();
+  const clientPhone = (document.getElementById("mqc-phone")?.value || "").trim();
+  const clientDni = (document.getElementById("mqc-dni")?.value || "").trim();
+  const pinValue = (document.getElementById("mqc-pin-input")?.value || "").trim();
+  const clientNotes = (document.getElementById("mqc-notes")?.value || "").trim();
+  const termsAccepted = Boolean(document.getElementById("mqc-terms-checkbox")?.checked);
+
+  if (!clientName) {
+    showFormError("Ingresá tu nombre y apellido para registrar el presupuesto.");
+    return;
+  }
+  if (!clientPhone) {
+    showFormError("Ingresá tu número de teléfono / WhatsApp para poder avisarte cuando esté listo.");
+    return;
+  }
+  if (activeClientLockType === "pattern" && activeClientPattern.length < 4) {
+    showFormError("Dibujá el patrón de desbloqueo conectando al menos 4 puntos (o elegí Clave / Sin bloqueo).");
+    return;
+  }
+  if (activeClientLockType === "pin" && !pinValue) {
+    showFormError("Ingresá la clave o PIN de desbloqueo del celular (o elegí Patrón / Sin bloqueo).");
+    return;
+  }
+  if (!termsAccepted) {
+    showFormError("Debés aceptar los términos y condiciones de reparación para confirmar.");
+    return;
+  }
+
+  const selectedAccessories = Array.from(document.querySelectorAll('input[name="mqc_accessory"]:checked'))
+    .map(cb => cb.value);
+
+  const acceptedAt = new Date().toISOString();
+  const acceptance = {
+    clientName,
+    clientPhone,
+    clientDni,
+    lockType: activeClientLockType,
+    pin: activeClientLockType === "pin" ? pinValue : "",
+    pattern: activeClientLockType === "pattern" ? [...activeClientPattern] : [],
+    accessories: selectedAccessories,
+    clientNotes,
+    acceptedAt
+  };
+
+  // Guardar en servidor local (si está activo, ej. Vite dev server)
+  try {
+    await fetch("/api/manual-quotes/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        quoteId: activeClientQuote.id,
+        quotePayload: activeClientQuote,
+        acceptance
+      })
+    });
+  } catch (err) {}
+
+  // Construir token compacto para sincronizar en 1 toque con Admin en cualquier dispositivo
+  const compactSync = {
+    id: activeClientQuote.id,
+    c: activeClientQuote.code,
+    dt: activeClientQuote.createdAt,
+    d: activeClientQuote.device,
+    i: activeClientQuote.issue,
+    w: activeClientQuote.work,
+    p: activeClientQuote.price,
+    dp: activeClientQuote.deposit,
+    g: activeClientQuote.warranty,
+    t: activeClientQuote.estimatedTime,
+    n: activeClientQuote.notes,
+    cn: clientName,
+    cp: clientPhone,
+    dni: clientDni,
+    lt: activeClientLockType,
+    pin: acceptance.pin,
+    pat: acceptance.pattern,
+    acc: selectedAccessories,
+    cnotes: clientNotes,
+    at: acceptedAt
+  };
+
+  const adminImportUrl = `${getStoreRootUrl()}admin.html?ordenAceptada=${encodeQuotePayloadBase64Url(compactSync)}`;
+  const lockHuman = activeClientLockType === "pattern"
+    ? `Patrón: ${acceptance.pattern.join(" → ")}`
+    : (activeClientLockType === "pin" ? `Clave / PIN: ${acceptance.pin}` : "Sin bloqueo");
+
+  const receiptLines = [
+    `✅ *PRESUPUESTO ACEPTADO ${activeClientQuote.code}*`,
+    `• Equipo: ${activeClientQuote.device}`,
+    `• Trabajo: ${activeClientQuote.work}`,
+    `• Total: $${Number(activeClientQuote.price || 0).toLocaleString("es-AR")}`,
+    `• Cliente: ${clientName}`,
+    `• Teléfono: ${clientPhone}`,
+    clientDni ? `• DNI: ${clientDni}` : "",
+    selectedAccessories.length ? `• Accesorios que entrega: ${selectedAccessories.join(", ")}` : "",
+    `• ${lockHuman}`,
+    clientNotes ? `• Notas: ${clientNotes}` : "",
+    "",
+    `Abrir en Admin NISSA:`,
+    adminImportUrl
+  ].filter(line => line !== "").join("\n");
+
+  activeClientReceiptText = receiptLines;
+
+  const targetWa = (activeClientQuote.waNumber || WHATSAPP_NUMBER || "541136620653").replace(/\D/g, "");
+  const waConfirmHref = `https://wa.me/${targetWa}?text=${encodeURIComponent(receiptLines)}`;
+
+  const formCard = document.getElementById("mqc-form-card");
+  if (formCard) {
+    formCard.innerHTML = `
+      <div class="mq-client-success-box">
+        <div class="mq-client-code-badge" style="background:#dcfce7;border-color:#86efac;color:#15803d;">✓ PRESUPUESTO ACEPTADO</div>
+        <h2 class="mq-client-form-title" style="color:#14532d;">¡Listo, ${escapeAttr(clientName)}! Registramos tu confirmación</h2>
+        <p class="mq-client-form-sub" style="color:#166534;margin-bottom:14px;">
+          Presupuesto <strong>${escapeAttr(activeClientQuote.code)}</strong> para <strong>${escapeAttr(activeClientQuote.device)}</strong> confirmado. Hacé clic en el botón de WhatsApp para enviarnos tu comprobante directo al taller.
+        </p>
+
+        <div class="mq-client-summary-grid" style="margin-bottom:14px;">
+          <div class="mq-client-info-item">
+            <span>Cliente</span>
+            <strong>${escapeAttr(clientName)} (${escapeAttr(clientPhone)})</strong>
+          </div>
+          <div class="mq-client-info-item">
+            <span>Desbloqueo del equipo</span>
+            <strong>${escapeAttr(lockHuman)}</strong>
+          </div>
+          ${selectedAccessories.length ? `
+            <div class="mq-client-info-item">
+              <span>Accesorios entregados</span>
+              <strong>${escapeAttr(selectedAccessories.join(", "))}</strong>
+            </div>
+          ` : ""}
+        </div>
+
+        ${activeClientLockType === "pattern" && acceptance.pattern.length ? `
+          <div style="display:flex;align-items:center;gap:14px;background:#ffffff;border:1px solid #bbf7d0;border-radius:14px;padding:12px;">
+            ${renderClientPatternPreviewSvg(acceptance.pattern)}
+            <div style="font-size:12.5px;color:#334155;line-height:1.45;">
+              <strong style="display:block;color:#0f172a;margin-bottom:3px;">Patrón registrado: ${acceptance.pattern.join(" → ")}</strong>
+              El punto verde indica dónde comienza el trazo.
+            </div>
+          </div>
+        ` : ""}
+
+        <div class="mq-client-success-actions">
+          <a href="${escapeAttr(waConfirmHref)}" target="_blank" rel="noopener" class="mq-client-wa-btn">
+            💬 Confirmar y enviar por WhatsApp a ${escapeAttr(activeClientQuote.businessName || "NISSA")}
+          </a>
+          <button type="button" id="mqc-copy-receipt-btn" class="mq-client-copy-btn" onclick="copyClientQuoteReceipt()">
+            📋 Copiar comprobante
+          </button>
+        </div>
+      </div>
+    `;
+  }
+}
+
+async function renderClientQuoteFromToken(token) {
+  const container = document.getElementById("presupuesto-cliente-container");
+  if (!container) return;
+
+  let rawObj = null;
+  try {
+    rawObj = decodeQuotePayloadBase64Url(token);
+  } catch (err) {
+    rawObj = null;
+  }
+
+  if (!rawObj || !rawObj.id || !rawObj.d) {
+    container.innerHTML = `
+      <div class="mq-client-card">
+        <div class="mq-client-code-badge">Presupuesto</div>
+        <h1 class="mq-client-title">Link de presupuesto inválido o incompleto</h1>
+        <p class="mq-client-sub" style="margin-bottom:16px;">Verificá que hayas abierto el enlace completo enviado por NISSA o escribinos por WhatsApp.</p>
+        <button type="button" class="mq-client-submit-btn" onclick="goToMainPage('#inicio')">← Ir a la tienda principal</button>
+      </div>
+    `;
+    return;
+  }
+
+  activeClientQuote = {
+    id: rawObj.id,
+    code: rawObj.c || "PRES-001",
+    createdAt: rawObj.dt || new Date().toISOString(),
+    device: rawObj.d || "Celular",
+    issue: rawObj.i || "",
+    work: rawObj.w || "Reparación técnica",
+    price: Number(rawObj.p || 0),
+    deposit: Number(rawObj.dp || 0),
+    warranty: rawObj.g || "30 días de garantía",
+    estimatedTime: rawObj.t || "",
+    notes: rawObj.n || "",
+    clientName: rawObj.cn || "",
+    clientPhone: rawObj.cp || "",
+    businessName: rawObj.bn || "NISSA",
+    waNumber: rawObj.wa || WHATSAPP_NUMBER
+  };
+
+  activeClientLockType = "pattern";
+  activeClientPattern = [];
+  activeClientPinVisible = false;
+
+  const q = activeClientQuote;
+  const dateLabel = q.createdAt ? new Date(q.createdAt).toLocaleDateString("es-AR") : "";
+  const remainingBalance = Math.max(0, Number(q.price) - Number(q.deposit));
+
+  container.innerHTML = `
+    <div class="mq-client-topbar">
+      <button type="button" class="terms-back-btn" onclick="goToMainPage('#inicio')">← Volver a ${escapeAttr(q.businessName)}</button>
+      <span class="terms-badge-pill">🛠️ Presupuesto Oficial de Reparación</span>
+    </div>
+
+    <div class="mq-client-card">
+      <div class="mq-client-header">
+        <div>
+          <span class="mq-client-code-badge">${escapeAttr(q.code)}${dateLabel ? ` · ${escapeAttr(dateLabel)}` : ""}</span>
+          <h1 class="mq-client-title">${escapeAttr(q.device)}</h1>
+          <p class="mq-client-sub">${escapeAttr(q.businessName)} · Servicio Técnico Especializado</p>
+        </div>
+        <div class="mq-client-price-box">
+          <span class="mq-client-price-lbl">Precio total</span>
+          <span class="mq-client-price-val">$${Number(q.price || 0).toLocaleString("es-AR")}</span>
+          ${Number(q.deposit) > 0
+            ? `<span class="mq-client-price-meta">Seña: $${Number(q.deposit).toLocaleString("es-AR")} · Resta: $${remainingBalance.toLocaleString("es-AR")}</span>`
+            : `<span class="mq-client-price-meta">${escapeAttr(q.warranty)}</span>`
+          }
+        </div>
+      </div>
+
+      <div class="mq-client-summary-grid">
+        <div class="mq-client-info-item">
+          <span>Trabajo a realizar</span>
+          <strong>${escapeAttr(q.work)}</strong>
+        </div>
+        ${q.issue ? `
+          <div class="mq-client-info-item">
+            <span>Falla diagnosticada</span>
+            <strong>${escapeAttr(q.issue)}</strong>
+          </div>
+        ` : ""}
+        <div class="mq-client-info-item">
+          <span>Garantía</span>
+          <strong>${escapeAttr(q.warranty)}</strong>
+        </div>
+        ${q.estimatedTime ? `
+          <div class="mq-client-info-item">
+            <span>Demora estimada</span>
+            <strong>${escapeAttr(q.estimatedTime)}</strong>
+          </div>
+        ` : ""}
+      </div>
+
+      ${q.notes ? `<div class="mq-client-notes-banner"><strong>Observaciones del taller:</strong> ${escapeAttr(q.notes)}</div>` : ""}
+    </div>
+
+    <div class="mq-client-card" id="mqc-form-card">
+      <h2 class="mq-client-form-title">Aceptar presupuesto y completar datos</h2>
+      <p class="mq-client-form-sub">Completá tus datos y el método de desbloqueo para poder probar cámara, táctil, audio y sensores al terminar la reparación.</p>
+
+      <form onsubmit="submitClientQuoteAcceptance(event)">
+        <div class="mq-client-form-grid">
+          <div class="mq-client-field">
+            <label for="mqc-name">Nombre y apellido *</label>
+            <input type="text" id="mqc-name" required placeholder="Ej: Lucas Fernández" value="${escapeAttr(q.clientName)}">
+          </div>
+          <div class="mq-client-field">
+            <label for="mqc-phone">Teléfono / WhatsApp *</label>
+            <input type="tel" id="mqc-phone" required placeholder="Ej: 11 2345 6789" value="${escapeAttr(q.clientPhone)}">
+          </div>
+        </div>
+
+        <div class="mq-client-field">
+          <label for="mqc-dni">DNI (opcional, para retiro / garantía)</label>
+          <input type="text" id="mqc-dni" placeholder="Ej: 38.456.789">
+        </div>
+
+        <div class="mq-lock-section">
+          <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">
+            🔐 Clave o patrón de desbloqueo del celular
+          </div>
+          <div class="mq-lock-tabs">
+            <button type="button" class="mq-lock-tab active" data-lock-type="pattern" onclick="setClientLockType('pattern')">⠿ Patrón</button>
+            <button type="button" class="mq-lock-tab" data-lock-type="pin" onclick="setClientLockType('pin')">🔢 Clave / PIN</button>
+            <button type="button" class="mq-lock-tab" data-lock-type="none" onclick="setClientLockType('none')">🔓 Sin clave</button>
+          </div>
+
+          <div id="mq-lock-pattern-wrap" class="mq-pattern-area">
+            <div class="mq-pattern-pad" id="mq-pattern-pad" aria-label="Tablero de patrón de desbloqueo 3 por 3">
+              <svg id="mq-pattern-lines" class="mq-pattern-lines" viewBox="0 0 240 240"></svg>
+              ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `
+                <button type="button" class="mq-pattern-dot" data-dot="${n}" aria-label="Punto ${n}">
+                  <span class="mq-pattern-dot-ring"><span class="mq-pattern-dot-core"></span></span>
+                </button>
+              `).join("")}
+            </div>
+            <div class="mq-pattern-controls">
+              <span id="mq-pattern-seq-text" class="mq-pattern-seq-text">Deslizá el dedo o tocá los puntos en orden</span>
+              <button type="button" class="mq-pattern-reset-btn" onclick="resetClientPattern()">↺ Borrar patrón</button>
+            </div>
+          </div>
+
+          <div id="mq-lock-pin-wrap" style="display:none;">
+            <div class="mq-client-field" style="margin-bottom:0;">
+              <label for="mqc-pin-input">PIN numérico o contraseña de desbloqueo</label>
+              <div class="mq-pin-row">
+                <input type="password" id="mqc-pin-input" placeholder="Ingresá tu clave o PIN" autocomplete="off">
+                <button type="button" id="mqc-pin-toggle-btn" class="mq-pin-toggle-btn" onclick="toggleClientPinVisibility()">Ver</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="mq-lock-none-wrap" style="display:none;font-size:13px;color:#475569;">
+            Entregaré el celular sin bloqueo de pantalla o ya desbloqueado para realizar las pruebas técnicas.
+          </div>
+        </div>
+
+        <div class="mq-client-field">
+          <label>¿Qué accesorios dejás con el equipo? (opcional)</label>
+          <div class="mq-accessories-grid">
+            <label class="mq-acc-chip"><input type="checkbox" name="mqc_accessory" value="Funda"> Funda</label>
+            <label class="mq-acc-chip"><input type="checkbox" name="mqc_accessory" value="Chip / SIM"> Chip / SIM</label>
+            <label class="mq-acc-chip"><input type="checkbox" name="mqc_accessory" value="Tarjeta SD"> Tarjeta SD</label>
+            <label class="mq-acc-chip"><input type="checkbox" name="mqc_accessory" value="Cargador / Cable"> Cargador / Cable</label>
+            <label class="mq-acc-chip"><input type="checkbox" name="mqc_accessory" value="Caja"> Caja</label>
+          </div>
+        </div>
+
+        <div class="mq-client-field">
+          <label for="mqc-notes">Notas adicionales o aclaraciones del equipo (opcional)</label>
+          <textarea id="mqc-notes" rows="2" placeholder="Ej: No anda el botón de volumen, tiene información importante, etc."></textarea>
+        </div>
+
+        <div style="margin-bottom:14px;">
+          <label class="re-terms-consent-box is-accepted" style="margin:0;">
+            <input type="checkbox" id="mqc-terms-checkbox" class="re-terms-checkbox" checked>
+            <span class="re-terms-custom-check" aria-hidden="true"></span>
+            <span class="re-terms-text">
+              Acepto el presupuesto y los <button type="button" onclick="toggleClientMiniTerms()" style="background:none;border:none;color:#0284c7;font-weight:800;text-decoration:underline;cursor:pointer;padding:0;font-size:inherit;">términos y condiciones de reparación</button>.
+            </span>
+          </label>
+          <div id="mqc-terms-mini" class="mq-client-terms-mini" style="display:none;">
+            La reparación tiene cobertura únicamente sobre el trabajo realizado (${escapeAttr(q.warranty)}). Equipos con humedad o pantallas alternativas económicas (Incell) no cuentan con garantía. No nos responsabilizamos por fundas o tarjetas SIM no declaradas. <a href="./terminos-y-condiciones" target="_blank" rel="noopener" style="color:#0284c7;font-weight:700;">Leer póliza completa ↗</a>
+          </div>
+        </div>
+
+        <div id="mqc-form-error" class="mq-client-error" style="display:none;"></div>
+
+        <button type="submit" class="mq-client-submit-btn">
+          ✓ Aceptar Presupuesto y Enviar Datos
+        </button>
+      </form>
+    </div>
+  `;
+
+  initClientPatternPadEvents();
+}
+
+window.renderClientQuoteFromToken = renderClientQuoteFromToken;
+window.setClientLockType = setClientLockType;
+window.resetClientPattern = resetClientPattern;
+window.toggleClientPinVisibility = toggleClientPinVisibility;
+window.toggleClientMiniTerms = toggleClientMiniTerms;
+window.submitClientQuoteAcceptance = submitClientQuoteAcceptance;
+window.copyClientQuoteReceipt = copyClientQuoteReceipt;
+
 // Inicialización de la aplicación y comprobación de URL inicial
 function initApp() {
   reloadProductsFromStorage();
@@ -1552,4 +2202,5 @@ if (document.readyState === "loading") {
 } else {
   initApp();
 }
+
 

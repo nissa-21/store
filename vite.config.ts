@@ -251,6 +251,119 @@ export default defineConfig(() => {
               }
             }
 
+            // 3d. Presupuestos a mano (manual-quotes.json)
+            const urlPath = url.split('?')[0];
+            if (urlPath.startsWith('/api/manual-quotes')) {
+              try {
+                const fs = await import('fs');
+                const pathMod = await import('path');
+                const quotesPath = pathMod.resolve(__dirname, 'manual-quotes.json');
+                const readQuotes = () => {
+                  try {
+                    if (!fs.existsSync(quotesPath)) return [];
+                    const raw = fs.readFileSync(quotesPath, 'utf-8');
+                    const parsed = JSON.parse(raw);
+                    return Array.isArray(parsed) ? parsed : [];
+                  } catch {
+                    return [];
+                  }
+                };
+                const writeQuotes = (list: any[]) => {
+                  fs.writeFileSync(quotesPath, JSON.stringify(list, null, 2) + '\n', 'utf-8');
+                };
+
+                if (urlPath === '/api/manual-quotes' && req.method === 'GET') {
+                  res.statusCode = 200;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ ok: true, quotes: readQuotes() }));
+                  return;
+                }
+
+                if (urlPath === '/api/manual-quotes' && req.method === 'POST') {
+                  const data = await parseBody(req);
+                  if (Array.isArray(data?.quotes)) {
+                    writeQuotes(data.quotes);
+                    res.statusCode = 200;
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end(JSON.stringify({ ok: true, quotes: data.quotes }));
+                    return;
+                  }
+                  const quote = data?.quote;
+                  if (!quote || !quote.id) {
+                    res.statusCode = 400;
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end(JSON.stringify({ ok: false, error: 'Datos del presupuesto inválidos' }));
+                    return;
+                  }
+                  const list = readQuotes();
+                  const idx = list.findIndex((q: any) => String(q.id) === String(quote.id));
+                  if (idx >= 0) list[idx] = { ...list[idx], ...quote };
+                  else list.unshift(quote);
+                  writeQuotes(list);
+                  res.statusCode = 200;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ ok: true, quote }));
+                  return;
+                }
+
+                if (urlPath === '/api/manual-quotes/submit' && req.method === 'POST') {
+                  const data = await parseBody(req);
+                  const quoteId = String(data?.id || data?.quoteId || '').trim();
+                  const snapshot = data?.quoteSnapshot || data?.quotePayload;
+                  const acceptance = data?.acceptance;
+                  if (!quoteId || !acceptance || typeof acceptance !== 'object') {
+                    res.statusCode = 400;
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end(JSON.stringify({ ok: false, error: 'Faltan datos de aceptación del cliente' }));
+                    return;
+                  }
+                  const list = readQuotes();
+                  const idx = list.findIndex((q: any) => String(q.id) === quoteId);
+                  if (idx >= 0) {
+                    list[idx] = {
+                      ...list[idx],
+                      status: 'aceptado',
+                      clientName: acceptance.clientName || list[idx].clientName,
+                      clientPhone: acceptance.clientPhone || list[idx].clientPhone,
+                      clientAcceptance: acceptance,
+                      acceptedAt: acceptance.acceptedAt || new Date().toISOString(),
+                    };
+                  } else if (snapshot && typeof snapshot === 'object') {
+                    list.unshift({
+                      ...snapshot,
+                      id: quoteId,
+                      status: 'aceptado',
+                      clientName: acceptance.clientName || snapshot.clientName || '',
+                      clientPhone: acceptance.clientPhone || snapshot.clientPhone || '',
+                      clientAcceptance: acceptance,
+                      acceptedAt: acceptance.acceptedAt || new Date().toISOString(),
+                    });
+                  }
+                  writeQuotes(list);
+                  res.statusCode = 200;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ ok: true }));
+                  return;
+                }
+
+                if (urlPath === '/api/manual-quotes' && req.method === 'DELETE') {
+                  const data = await parseBody(req);
+                  const quoteId = String(data?.id || '').trim();
+                  const list = readQuotes().filter((q: any) => String(q.id) !== quoteId);
+                  writeQuotes(list);
+                  res.statusCode = 200;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ ok: true }));
+                  return;
+                }
+              } catch (err: any) {
+                res.statusCode = 500;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ ok: false, error: err.message }));
+                return;
+              }
+            }
+
             // Reescrituras de rutas amigables
             if (req.url === '/terminos-y-condiciones') {
               req.url = '/terminos-y-condiciones.html';
@@ -276,6 +389,7 @@ export default defineConfig(() => {
             'reviews.js',
             'banner-nissa.jpg',
             'version.json',
+            'manual-quotes.json',
           ];
           for (const file of runtimeFiles) {
             const src = pathMod.resolve(__dirname, file);

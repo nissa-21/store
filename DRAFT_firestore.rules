@@ -1,0 +1,202 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPrimaryAdminEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'ignacio.german.sosa.465@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdminEmail() || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidManualQuote(data) {
+      return data.keys().hasAll([
+          'quoteNumber',
+          'deviceModel',
+          'repairTitle',
+          'estimatedPrice',
+          'currency',
+          'requireDeviceAccess',
+          'status',
+          'createdByUid',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'quoteNumber',
+          'deviceBrand',
+          'deviceModel',
+          'repairTitle',
+          'diagnosis',
+          'estimatedPrice',
+          'currency',
+          'warrantyText',
+          'estimatedTime',
+          'notesForClient',
+          'requireDeviceAccess',
+          'status',
+          'createdByUid',
+          'createdAt',
+          'updatedAt',
+          'acceptedAt'
+        ]) &&
+        data.quoteNumber is string && data.quoteNumber.size() >= 3 && data.quoteNumber.size() <= 40 &&
+        (!('deviceBrand' in data) || (data.deviceBrand is string && data.deviceBrand.size() <= 60)) &&
+        data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 120 &&
+        data.repairTitle is string && data.repairTitle.size() >= 1 && data.repairTitle.size() <= 180 &&
+        (!('diagnosis' in data) || (data.diagnosis is string && data.diagnosis.size() <= 1200)) &&
+        data.estimatedPrice is number && data.estimatedPrice >= 0 && data.estimatedPrice <= 100000000 &&
+        data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8 &&
+        (!('warrantyText' in data) || (data.warrantyText is string && data.warrantyText.size() <= 200)) &&
+        (!('estimatedTime' in data) || (data.estimatedTime is string && data.estimatedTime.size() <= 80)) &&
+        (!('notesForClient' in data) || (data.notesForClient is string && data.notesForClient.size() <= 1000)) &&
+        data.requireDeviceAccess is bool &&
+        data.status in ['pendiente', 'aceptado', 'en_reparacion', 'listo', 'cancelado'] &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('acceptedAt' in data) || data.acceptedAt is timestamp);
+    }
+
+    function isValidQuoteSubmission(data, quoteId) {
+      return data.keys().hasAll([
+          'quoteId',
+          'customerName',
+          'customerPhone',
+          'unlockMethod',
+          'acceptedTerms',
+          'submittedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'quoteId',
+          'customerName',
+          'customerPhone',
+          'customerDni',
+          'deviceColorOrImei',
+          'unlockMethod',
+          'unlockCode',
+          'unlockPattern',
+          'customerNotes',
+          'acceptedTerms',
+          'submittedAt'
+        ]) &&
+        data.quoteId is string && data.quoteId == quoteId && data.quoteId.size() >= 8 && data.quoteId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
+        data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 40 &&
+        (!('customerDni' in data) || (data.customerDni is string && data.customerDni.size() <= 30)) &&
+        (!('deviceColorOrImei' in data) || (data.deviceColorOrImei is string && data.deviceColorOrImei.size() <= 120)) &&
+        data.unlockMethod in ['pin', 'password', 'pattern', 'none'] &&
+        (!('unlockCode' in data) || (data.unlockCode is string && data.unlockCode.size() <= 64)) &&
+        (!('unlockPattern' in data) || (
+          data.unlockPattern is list &&
+          data.unlockPattern.size() <= 9 &&
+          (data.unlockPattern.size() == 0 || data.unlockPattern[0] is int)
+        )) &&
+        (data.unlockMethod != 'pattern' || (
+          'unlockPattern' in data &&
+          data.unlockPattern is list &&
+          data.unlockPattern.size() >= 4 &&
+          data.unlockPattern.size() <= 9 &&
+          data.unlockPattern[0] is int
+        )) &&
+        ((data.unlockMethod != 'pin' && data.unlockMethod != 'password') || (
+          'unlockCode' in data &&
+          data.unlockCode is string &&
+          data.unlockCode.size() >= 1 &&
+          data.unlockCode.size() <= 64
+        )) &&
+        (!('customerNotes' in data) || (data.customerNotes is string && data.customerNotes.size() <= 800)) &&
+        data.acceptedTerms == true &&
+        data.submittedAt is timestamp;
+    }
+
+    // Connection check endpoint (no PII)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Admin registry
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isPrimaryAdminEmail();
+      allow list: if isPrimaryAdminEmail();
+      allow create, update, delete: if isValidId(uid) && isPrimaryAdminEmail();
+    }
+
+    // Manual repair quotes (no PII stored on parent doc)
+    match /manualQuotes/{quoteId} {
+      allow get: if isValidId(quoteId);
+      allow list: if isPrimaryAdminEmail();
+      allow create: if isValidId(quoteId) &&
+        isAdmin() &&
+        isValidManualQuote(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().status == 'pendiente' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        !('acceptedAt' in incoming());
+      allow update: if isValidId(quoteId) &&
+        isValidManualQuote(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            existing().status == 'pendiente' &&
+            incoming().status == 'aceptado' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedAt', 'updatedAt']) &&
+            incoming().acceptedAt == request.time &&
+            existsAfter(/databases/$(database)/documents/manualQuotes/$(quoteId)/submissions/clientData)
+          )
+        );
+      allow delete: if isValidId(quoteId) && isAdmin();
+
+      // Isolated PII + device PIN/pattern submission (write-once by client on acceptance, readable ONLY by admin)
+      match /submissions/{submissionId} {
+        allow get: if isValidId(quoteId) && isValidId(submissionId) && isAdmin();
+        allow list: if isPrimaryAdminEmail();
+        allow create: if isValidId(quoteId) &&
+          isValidId(submissionId) &&
+          submissionId == 'clientData' &&
+          isValidQuoteSubmission(incoming(), quoteId) &&
+          incoming().submittedAt == request.time &&
+          exists(/databases/$(database)/documents/manualQuotes/$(quoteId)) &&
+          get(/databases/$(database)/documents/manualQuotes/$(quoteId)).data.status == 'pendiente' &&
+          getAfter(/databases/$(database)/documents/manualQuotes/$(quoteId)).data.status == 'aceptado';
+        allow update: if isValidId(quoteId) &&
+          isValidId(submissionId) &&
+          isAdmin() &&
+          isValidQuoteSubmission(incoming(), quoteId);
+        allow delete: if isValidId(quoteId) && isValidId(submissionId) && isAdmin();
+      }
+    }
+  }
+}

@@ -75,6 +75,9 @@
             <button type="button" id="btn-nav-estetica" class="tab-btn" onclick="switchAdminSection('estetica')">
               🎨 Estética
             </button>
+            <button type="button" id="btn-nav-presupuestos" class="tab-btn" onclick="switchAdminSection('presupuestos')">
+              📝 Presupuestos
+            </button>
           </nav>
           <div class="admin-meta-info">
             <span id="product-count-badge" class="count-badge">Cargando...</span>
@@ -253,6 +256,30 @@
           </div>
 
           <div id="estetica-content-area" class="cotizador-content-area">
+            <!-- Inyectado dinámicamente por admin.js -->
+          </div>
+        </div>
+
+        <!-- ========================================================
+             SECCIÓN 4: PRESUPUESTOS A MANO Y ÓRDENES DE CELULARES
+             ======================================================== -->
+        <div id="section-presupuestos" style="display: none;">
+          <div class="admin-sector-header">
+            <div>
+              <h1>Presupuestos a mano</h1>
+              <p>Creá un presupuesto personalizado, enviale el link al cliente y recibí su aceptación con sus datos y clave/PIN o patrón.</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openImportQuoteModal()">
+                📥 Importar respuesta
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="startNewManualQuote()">
+                ➕ Nuevo presupuesto
+              </button>
+            </div>
+          </div>
+
+          <div id="presupuestos-content-area" class="cotizador-content-area">
             <!-- Inyectado dinámicamente por admin.js -->
           </div>
         </div>
@@ -1093,15 +1120,38 @@
     </div>
   </div>
 
-  <!-- CARGA DE ARCHIVOS ORIGINALES CON ANTI-CACHE -->
-  <script>
-    (function() {
-      var ts = Date.now();
-      document.write('<script src="./site-config.js?t=' + ts + '"><\/script>');
-      document.write('<script src="./products.js?t=' + ts + '"><\/script>');
-      document.write('<script src="./cotizador-data.js?t=' + ts + '"><\/script>');
-    })();
-  </script>
+  <!-- ========================================================
+       MODAL 12: IMPORTAR RESPUESTA / ORDEN ACEPTADA DEL CLIENTE
+       ======================================================== -->
+  <div id="modal-import-quote-response" class="modal-backdrop" style="display: none;">
+    <div class="modal-container" style="max-width: 560px;">
+      <div class="modal-header">
+        <div>
+          <h2>📥 Importar respuesta del cliente</h2>
+          <span class="modal-subtitle">Pegá el link de comprobante o el mensaje de WhatsApp que envió tu cliente</span>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="closeImportQuoteModal()">✕</button>
+      </div>
+      <form onsubmit="handleImportQuoteResponse(event)">
+        <div class="modal-body">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label for="import-quote-raw">Link de comprobante o mensaje completo:</label>
+            <textarea id="import-quote-raw" rows="5" placeholder="Pegá aquí el link (ordenAceptada=...) o el mensaje recibido por WhatsApp..."></textarea>
+            <span class="form-hint">Al importar, el presupuesto pasa automáticamente a estado <strong>Aceptado</strong> y podés ver el PIN o el patrón dibujado.</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeImportQuoteModal()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">✓ Importar y guardar orden</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- CARGA DE ARCHIVOS ORIGINALES -->
+  <script src="./site-config.js"></script>
+  <script src="./products.js"></script>
+  <script src="./cotizador-data.js"></script>
   <!-- LÓGICA COMPLETA DEL ADMINISTRADOR -->
   <script type="module" src="./admin.js"></script>
 </body>
