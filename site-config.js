@@ -1,6 +1,6 @@
 // Configuración estética y de contenido oficial de la tienda NISSA
 // Generado y gestionado desde el Panel de Administración NISSA
-// Actualizado: 30/11/2026, 01:08:46
+// Actualizado: 30/11/2026, 01:10:47
 
 var NISSA_SITE_CONFIG = {
   "brand": {
@@ -35,7 +35,7 @@ var NISSA_SITE_CONFIG = {
     {
       "id": "productos",
       "label": "Tienda Online",
-      "visible": false
+      "visible": true
     },
     {
       "id": "informacion",
@@ -60,6 +60,13 @@ var NISSA_SITE_CONFIG = {
       "id": "nav-productos",
       "href": "#productos",
       "label": "Tienda",
+      "visible": true,
+      "isTerms": false
+    },
+    {
+      "id": "nav-informacion",
+      "href": "#informacion",
+      "label": "Información",
       "visible": true,
       "isTerms": false
     },
