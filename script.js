@@ -671,6 +671,9 @@ function checkRoute() {
     document.title = "Presupuesto de Reparación - NISSA";
     window.scrollTo(0, 0);
     currentModalProduct = null;
+    if (typeof window.initPresupuestoApp === "function") {
+      window.initPresupuestoApp();
+    }
     return;
   }
 

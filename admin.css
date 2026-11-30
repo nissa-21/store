@@ -2792,11 +2792,12 @@ textarea:focus {
 }
 .mq-status-text.st-pendiente { color: #b45309; }
 .mq-status-text.st-aceptado { color: #15803d; }
+.mq-status-text.st-en_revision { color: #2563eb; }
 .mq-status-text.st-en_reparacion,
 .mq-status-text.st-reparando { color: #0369a1; }
 .mq-status-text.st-listo { color: #15803d; }
-.mq-status-text.st-cancelado,
-.mq-status-text.st-entregado { color: #dc2626; }
+.mq-status-text.st-entregado { color: #475569; }
+.mq-status-text.st-cancelado { color: #dc2626; }
 
 .model-card.model-accordion.is-collapsed .model-accordion-body {
   display: none;

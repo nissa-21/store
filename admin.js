@@ -6377,10 +6377,16 @@ function getManualQuoteStatusInfo(status) {
   switch (status) {
     case "aceptado":
       return { label: "Aceptado", icon: "✓", cls: "st-aceptado" };
+    case "aceptado":
+      return { label: "Aceptado", icon: "✓", cls: "st-aceptado" };
+    case "en_revision":
+      return { label: "En revisión", icon: "🔍", cls: "st-en_revision" };
     case "en_reparacion":
       return { label: "En reparación", icon: "🔧", cls: "st-en_reparacion" };
     case "listo":
       return { label: "Listo para retirar", icon: "✅", cls: "st-listo" };
+    case "entregado":
+      return { label: "Entregado", icon: "📦", cls: "st-entregado" };
     case "cancelado":
       return { label: "Cancelado", icon: "✕", cls: "st-cancelado" };
     default:
@@ -6391,19 +6397,20 @@ function getManualQuoteStatusInfo(status) {
 function getQuoteWhatsAppHref(q) {
   if (!q) return "#";
   const link = buildManualQuoteShareUrl(q.id);
-  const businessName = (currentSiteConfig && currentSiteConfig.brand && currentSiteConfig.brand.name)
+  const businessName = (currentSiteConfig && currentSiteConfig.brand && currentSiteConfig.brand.headerLogo)
     || (currentCotizador && currentCotizador.businessName)
     || "NISSA";
   const fullModel = [q.deviceBrand, q.deviceModel].filter(Boolean).join(" ");
   const subEntry = quoteSubmissionsCache.get(String(q.id));
   const sub = subEntry && subEntry.data ? subEntry.data : null;
 
-  const text = `Hola! Te envío el presupuesto ${q.quoteNumber || ""} de *${businessName}* para tu *${fullModel}*:\n` +
+  const text = `¡Hola! Te enviamos el presupuesto ${q.quoteNumber || ""} de *${businessName}* para tu *${fullModel}*:\n\n` +
     `• Trabajo: ${q.repairTitle}\n` +
     `• Total: ${formatQuotePrice(q.estimatedPrice, q.currency)}\n` +
     (q.warrantyText ? `• Garantía: ${q.warrantyText}\n` : "") +
     (q.estimatedTime ? `• Demora estimada: ${q.estimatedTime}\n` : "") +
-    `\nIngresá a este link para ver el detalle, aceptar el presupuesto y completar tus datos${q.requireDeviceAccess !== false ? " (y clave/PIN o patrón si hace falta para probarlo)" : ""}:\n${link}`;
+    (q.diagnosis ? `• Diagnóstico: ${q.diagnosis}\n` : "") +
+    `\n👉 Ingresá a este enlace para ver el detalle, aceptar la reparación y seguir el estado en vivo de tu equipo:\n${link}`;
 
   const cleanPhone = sub && sub.customerPhone ? String(sub.customerPhone).replace(/\D/g, "") : "";
   return cleanPhone
@@ -6468,10 +6475,10 @@ function loadQuoteSubmissionIfNeeded(quoteId, force = false) {
 }
 
 async function startManualQuotesSubscription() {
-  if (mqQuotesUnsubscribe || !mqAuthUser) return;
+  if (mqQuotesUnsubscribe) return;
   try {
     const fq = await getFirebaseQuotesModule();
-    if (mqQuotesUnsubscribe || !mqAuthUser) return;
+    if (mqQuotesUnsubscribe) return;
     mqQuotesUnsubscribe = fq.subscribeManualQuotes(
       (items) => {
         manualQuotesList = Array.isArray(items) ? items : [];
@@ -6485,10 +6492,7 @@ async function startManualQuotesSubscription() {
         }
       },
       (err) => {
-        const msg = err && err.message ? err.message : "No se pudieron sincronizar los presupuestos.";
-        if (!msg.startsWith("{")) {
-          showAlert(`⚠️ ${msg}`);
-        }
+        console.warn("Aviso suscripción presupuestos:", err);
       }
     );
   } catch (err) {
@@ -6497,74 +6501,7 @@ async function startManualQuotesSubscription() {
 }
 
 function loadInitialManualQuotes() {
-  if (!mqAuthUnsubscribe) {
-    getFirebaseQuotesModule()
-      .then((fq) => {
-        if (mqAuthUnsubscribe) return;
-        mqAuthUnsubscribe = fq.subscribeAdminAuth((user) => {
-          mqAuthReady = true;
-          mqAuthUser = fq.isAuthorizedAdminUser(user) ? user : null;
-          if (mqAuthUser) {
-            mqAuthError = "";
-            startManualQuotesSubscription();
-          } else {
-            stopManualQuotesSubscription();
-            manualQuotesList = [];
-            quoteSubmissionsCache.clear();
-          }
-          if (activeAdminSection === "presupuestos") {
-            renderPresupuestosSection();
-          }
-        });
-      })
-      .catch((err) => {
-        mqAuthReady = true;
-        mqAuthUser = null;
-        mqAuthError = err instanceof Error ? err.message : "No se pudo conectar con la base de datos en la nube.";
-        if (activeAdminSection === "presupuestos") {
-          renderPresupuestosSection();
-        }
-      });
-  } else if (mqAuthUser && !mqQuotesUnsubscribe) {
-    startManualQuotesSubscription();
-  }
-}
-
-async function handleMqGoogleSignIn() {
-  if (mqAuthBusy) return;
-  mqAuthBusy = true;
-  mqAuthError = "";
-  renderPresupuestosSection();
-  try {
-    const fq = await getFirebaseQuotesModule();
-    const user = await fq.signInAdminWithGoogle();
-    mqAuthUser = user;
-    startManualQuotesSubscription();
-    showAlert("✓ Cuenta Google conectada para presupuestos a mano.");
-  } catch (err) {
-    mqAuthError = err instanceof Error ? err.message : "No se pudo iniciar sesión con Google.";
-    showAlert(`⚠️ ${mqAuthError}`);
-  } finally {
-    mqAuthBusy = false;
-    renderPresupuestosSection();
-  }
-}
-
-async function handleMqGoogleSignOut() {
-  try {
-    stopManualQuotesSubscription();
-    const fq = await getFirebaseQuotesModule();
-    await fq.signOutAdminGoogle();
-    mqAuthUser = null;
-    manualQuotesList = [];
-    quoteSubmissionsCache.clear();
-    lastGeneratedQuoteId = null;
-    lastGeneratedQuoteObj = null;
-    renderPresupuestosSection();
-    showAlert("Sesión de Google cerrada.");
-  } catch (err) {
-    showAlert("⚠️ No se pudo cerrar la sesión de Google.");
-  }
+  startManualQuotesSubscription();
 }
 
 function syncManualQuoteFormDraft() {
@@ -6720,7 +6657,7 @@ async function handleSaveManualQuote(e) {
     showAlert(`✓ Presupuesto ${created.quoteNumber} creado. Copiá el link o envialo por WhatsApp.`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudo guardar el presupuesto.";
-    showAlert(`⚠️ ${msg.startsWith("{") ? "Error de permisos al guardar el presupuesto." : msg}`);
+    showAlert(`⚠️ ${msg.startsWith("{") ? "Error al guardar el presupuesto." : msg}`);
   } finally {
     mqSubmitting = false;
     renderPresupuestosSection();
@@ -6754,7 +6691,7 @@ async function handleManualQuoteStatusChange(id, newStatus) {
     const fq = await getFirebaseQuotesModule();
     await fq.updateManualQuoteStatus(id, newStatus);
     const info = getManualQuoteStatusInfo(newStatus);
-    showAlert(`✓ Estado actualizado a "${info.label}".`);
+    showAlert(`✓ Estado de reparación actualizado a "${info.label}".`);
   } catch (err) {
     showAlert("⚠️ No se pudo actualizar el estado del presupuesto.");
   }
@@ -6859,10 +6796,10 @@ function buildQuotesListMarkup() {
         const humanSeq = sub.unlockPattern.map((n) => Number(n) + 1).join(" → ");
         lockDetailHtml = `
           <div>
-            <div style="font-size:12.5px; font-weight:800; color:#0f172a; font-variant-numeric:tabular-nums;">Patrón: ${escapeHtml(humanSeq)}</div>
+            <div style="font-size:12.5px; font-weight:800; color:#0f172a; font-variant-numeric:tabular-nums;">Patrón dibujado: ${escapeHtml(humanSeq)}</div>
             <div class="mq-pattern-preview-wrap">
               ${renderPatternSvgMarkup(sub.unlockPattern)}
-              <span style="font-size:11.5px; color:#64748b; line-height:1.4;">Círculo verde = punto 1 (inicio).<br>Seguí los números en orden.</span>
+              <span style="font-size:11.5px; color:#64748b; line-height:1.4;">Punto verde = inicio.<br>Seguí el orden de los números del 1 en adelante.</span>
             </div>
           </div>
         `;
@@ -6928,7 +6865,7 @@ function buildQuotesListMarkup() {
         <div class="model-accordion-body">
           <div class="mq-detail-grid">
             <div class="mq-detail-block">
-              <h4>Detalle técnico</h4>
+              <h4>Detalle técnico presupuestado</h4>
               <div class="mq-kv"><span>Equipo</span><strong>${escapeHtml(fullModel)}</strong></div>
               <div class="mq-kv"><span>Trabajo</span><strong>${escapeHtml(q.repairTitle)}</strong></div>
               ${q.diagnosis ? `<div class="mq-kv"><span>Diagnóstico</span><strong>${escapeHtml(q.diagnosis)}</strong></div>` : ""}
@@ -6940,24 +6877,26 @@ function buildQuotesListMarkup() {
             </div>
 
             <div class="mq-detail-block">
-              <h4>Datos del cliente y desbloqueo</h4>
+              <h4>Datos del cliente y clave/patrón</h4>
               ${clientBlockHtml}
             </div>
           </div>
 
           <div class="mq-card-footer-actions">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <label style="font-size:12px; font-weight:700; color:#475569;">Estado:</label>
-              <select style="width:auto; padding:5px 10px; font-size:12.5px;" onchange="handleManualQuoteStatusChange('${escapeHtml(id)}', this.value)">
-                <option value="pendiente" ${q.status === "pendiente" ? "selected" : ""}>⏳ Pendiente</option>
-                <option value="aceptado" ${q.status === "aceptado" ? "selected" : ""}>✓ Aceptado</option>
-                <option value="en_reparacion" ${q.status === "en_reparacion" ? "selected" : ""}>🔧 En reparación</option>
-                <option value="listo" ${q.status === "listo" ? "selected" : ""}>✅ Listo para retirar</option>
+              <label style="font-size:12px; font-weight:700; color:#475569;">Paso de reparación:</label>
+              <select style="width:auto; padding:6px 12px; font-size:13px; font-weight:700; border-radius:8px; border:1.5px solid #cbd5e1;" onchange="handleManualQuoteStatusChange('${escapeHtml(id)}', this.value)">
+                <option value="pendiente" ${q.status === "pendiente" ? "selected" : ""}>⏳ 1. Pendiente de confirmación</option>
+                <option value="aceptado" ${q.status === "aceptado" ? "selected" : ""}>✓ 2. Aceptado por cliente</option>
+                <option value="en_revision" ${q.status === "en_revision" ? "selected" : ""}>🔍 3. En revisión y diagnóstico</option>
+                <option value="en_reparacion" ${q.status === "en_reparacion" ? "selected" : ""}>🔧 4. En proceso de reparación</option>
+                <option value="listo" ${q.status === "listo" ? "selected" : ""}>✅ 5. Listo para retirar</option>
+                <option value="entregado" ${q.status === "entregado" ? "selected" : ""}>📦 6. Entregado / Finalizado</option>
                 <option value="cancelado" ${q.status === "cancelado" ? "selected" : ""}>✕ Cancelado</option>
               </select>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <a href="${escapeHtml(qLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-secondary" style="text-decoration:none;">👁️ Vista cliente</a>
+              <a href="${escapeHtml(qLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-secondary" style="text-decoration:none;">👁️ Ver como cliente</a>
               ${isConfirmingDelete
                 ? `<span style="font-size:12px; font-weight:700; color:#dc2626;">¿Eliminar?</span>
                    <button type="button" class="btn btn-xs btn-danger" onclick="confirmDeleteManualQuote('${escapeHtml(id)}')">Sí, borrar</button>
@@ -6983,7 +6922,7 @@ function updateManualQuotesListDomOnly() {
   }
 
   const { count, html } = buildQuotesListMarkup();
-  if (countEl) countEl.textContent = `Presupuestos guardados (${count})`;
+  if (countEl) countEl.textContent = `Presupuestos (${count})`;
   listEl.innerHTML = html;
 
   if (tabsEl) {
@@ -6999,33 +6938,6 @@ function renderPresupuestosSection() {
   const container = document.getElementById("presupuestos-content-area");
   if (!container) return;
 
-  if (!mqAuthReady) {
-    container.innerHTML = `
-      <div class="mq-auth-gate">
-        <h3>Verificando conexión...</h3>
-        <p>Cargando el sistema seguro de presupuestos en la nube.</p>
-      </div>
-    `;
-    return;
-  }
-
-  if (!mqAuthUser) {
-    container.innerHTML = `
-      <div class="mq-auth-gate">
-        <h3>🔐 Conectá tu cuenta Google de administrador</h3>
-        <p>
-          Los datos de los clientes, claves PIN y patrones de desbloqueo se guardan cifrados en la nube para que los recibas al instante en cualquier dispositivo.<br><br>
-          Iniciá sesión con <strong>${escapeHtml(getMqAdminEmail())}</strong> para crear y ver presupuestos a mano.
-        </p>
-        ${mqAuthError ? `<div class="error-msg" style="margin-bottom:14px;">⚠️ ${escapeHtml(mqAuthError)}</div>` : ""}
-        <button type="button" class="btn btn-primary" onclick="handleMqGoogleSignIn()" ${mqAuthBusy ? "disabled" : ""}>
-          ${mqAuthBusy ? "Conectando con Google..." : "🔑 Conectar con Google"}
-        </button>
-      </div>
-    `;
-    return;
-  }
-
   const activeShareQuote = lastGeneratedQuoteId
     ? (manualQuotesList.find((q) => String(q.id) === String(lastGeneratedQuoteId)) || lastGeneratedQuoteObj)
     : null;
@@ -7035,22 +6947,36 @@ function renderPresupuestosSection() {
   const waHref = activeShareQuote ? getQuoteWhatsAppHref(activeShareQuote) : "#";
   const { count, html: listHtml } = buildQuotesListMarkup();
 
+  // Conteo de estados
+  const totalCount = manualQuotesList.length;
+  const pendingCount = manualQuotesList.filter(q => q.status === "pendiente").length;
+  const inProgressCount = manualQuotesList.filter(q => q.status === "en_revision" || q.status === "en_reparacion" || q.status === "aceptado").length;
+  const readyCount = manualQuotesList.filter(q => q.status === "listo").length;
+
   container.innerHTML = `
-    <div class="mq-auth-bar">
-      <div class="mq-auth-user">
-        <span style="color:#16a34a; font-weight:800;">● Sincronización activa</span>
-        <span>·</span>
-        <span>${escapeHtml(mqAuthUser.email || getMqAdminEmail())}</span>
+    <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
+      <div>
+        <div style="font-size: 15px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 8px;">
+          <span>📝 Presupuestos Manuales y Seguimiento en Vivo</span>
+          <span style="font-size: 11.5px; background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 999px; font-weight: 700;">GitHub Pages 100% Compatible</span>
+        </div>
+        <p style="font-size: 12.5px; color: #64748b; margin: 3px 0 0 0;">
+          Creá un presupuesto a mano, pasale el link al cliente por WhatsApp y cuando lo acepte vas a ver su clave, PIN o patrón y actualizar el paso de reparación.
+        </p>
       </div>
-      <button type="button" class="btn btn-xs btn-outline" onclick="handleMqGoogleSignOut()">
-        Desconectar Google
-      </button>
+
+      <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 12.5px;">
+        <span style="background: #f1f5f9; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #334155;">Total: ${totalCount}</span>
+        <span style="background: #fffbeb; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #b45309;">⏳ Pendientes: ${pendingCount}</span>
+        <span style="background: #f0f9ff; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #0284c7;">🔧 En curso: ${inProgressCount}</span>
+        <span style="background: #f0fdf4; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #16a34a;">✅ Listos: ${readyCount}</span>
+      </div>
     </div>
 
     <div class="mq-layout">
       <div class="mq-panel">
-        <h3 class="mq-panel-title">Crear presupuesto a mano</h3>
-        <p class="mq-panel-sub">Completá los datos del celular a reparar para generar el link único de aceptación.</p>
+        <h3 class="mq-panel-title">Crear presupuesto para celular</h3>
+        <p class="mq-panel-sub">Completá los datos del equipo para generar el link único de confirmación.</p>
 
         <form id="mq-form" onsubmit="handleSaveManualQuote(event)">
           <div class="mq-grid-2">
@@ -7095,7 +7021,7 @@ function renderPresupuestosSection() {
           <div class="mq-grid-2">
             <div class="form-group">
               <label for="mq-warranty">Garantía</label>
-              <input type="text" id="mq-warranty" placeholder="Ej: 30 días de garantía" value="${escapeHtml(mqFormDraft.warrantyText)}" oninput="syncManualQuoteFormDraft()">
+              <input type="text" id="mq-warranty" placeholder="Ej: 90 días de garantía" value="${escapeHtml(mqFormDraft.warrantyText)}" oninput="syncManualQuoteFormDraft()">
             </div>
             <div class="form-group">
               <label for="mq-time">Demora estimada</label>
@@ -7104,18 +7030,18 @@ function renderPresupuestosSection() {
           </div>
 
           <div class="form-group">
-            <label for="mq-diagnosis">Diagnóstico / falla observada</label>
-            <input type="text" id="mq-diagnosis" placeholder="Ej: Pantalla trizada sin imagen, táctil sin respuesta" value="${escapeHtml(mqFormDraft.diagnosis)}" oninput="syncManualQuoteFormDraft()">
+            <label for="mq-diagnosis">Diagnóstico técnico / falla observada</label>
+            <input type="text" id="mq-diagnosis" placeholder="Ej: Pantalla rajada sin imagen, táctil no responde" value="${escapeHtml(mqFormDraft.diagnosis)}" oninput="syncManualQuoteFormDraft()">
           </div>
 
           <div class="form-group">
             <label for="mq-notes">Observaciones para el cliente</label>
-            <textarea id="mq-notes" rows="2" placeholder="Ej: Sujeto a verificación de placa. Se requiere clave o patrón para testeo posterior." oninput="syncManualQuoteFormDraft()">${escapeHtml(mqFormDraft.notesForClient)}</textarea>
+            <textarea id="mq-notes" rows="2" placeholder="Ej: Traer el celular con algo de carga. Se requiere clave o patrón para probarlo." oninput="syncManualQuoteFormDraft()">${escapeHtml(mqFormDraft.notesForClient)}</textarea>
           </div>
 
           <label class="mq-checkbox-box">
             <input type="checkbox" id="mq-require-access" ${mqFormDraft.requireDeviceAccess ? "checked" : ""} onchange="syncManualQuoteFormDraft()">
-            <span>Solicitar clave, PIN o patrón de desbloqueo al cliente cuando acepte</span>
+            <span>Solicitar clave, PIN o patrón de desbloqueo al cliente al aceptar</span>
           </label>
 
           <button type="submit" class="btn btn-primary btn-block" ${mqSubmitting ? "disabled" : ""}>
@@ -7135,7 +7061,7 @@ function renderPresupuestosSection() {
               <a href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="text-decoration:none;">👁️ Ver como cliente</a>
             </div>
             <details style="margin-top:10px; font-size:12px; color:#475569;">
-              <summary style="cursor:pointer; font-weight:700; color:#334155;">🌐 Dominio propio más corto (opcional)</summary>
+              <summary style="cursor:pointer; font-weight:700; color:#334155;">🌐 Dominio público más corto (opcional)</summary>
               <div style="display:flex; gap:6px; margin-top:6px; align-items:center; flex-wrap:wrap;">
                 <input type="text" id="mq-custom-origin" placeholder="Ej: https://nissa.com.ar" value="${escapeHtml(savedCustomOrigin)}" style="flex:1; min-width:180px; font-size:12px; padding:6px 8px;">
                 <button type="button" class="btn btn-xs btn-primary" onclick="savePublicQuoteOrigin()">Guardar</button>
@@ -7149,21 +7075,23 @@ function renderPresupuestosSection() {
       <div class="mq-panel">
         <div class="mq-list-toolbar">
           <div>
-            <h3 class="mq-panel-title" id="mq-list-count-title" style="margin:0;">Presupuestos guardados (${count})</h3>
+            <h3 class="mq-panel-title" id="mq-list-count-title" style="margin:0;">Presupuestos (${count})</h3>
           </div>
           <div class="mq-status-tabs" id="mq-status-tabs">
             <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "todos" ? "active" : ""}" data-status="todos" onclick="setManualQuoteStatusFilter('todos')">Todos</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "pendiente" ? "active" : ""}" data-status="pendiente" onclick="setManualQuoteStatusFilter('pendiente')">Pendientes</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "aceptado" ? "active" : ""}" data-status="aceptado" onclick="setManualQuoteStatusFilter('aceptado')">Aceptados</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_reparacion" ? "active" : ""}" data-status="en_reparacion" onclick="setManualQuoteStatusFilter('en_reparacion')">En reparación</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "listo" ? "active" : ""}" data-status="listo" onclick="setManualQuoteStatusFilter('listo')">Listos</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "cancelado" ? "active" : ""}" data-status="cancelado" onclick="setManualQuoteStatusFilter('cancelado')">Cancelados</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "pendiente" ? "active" : ""}" data-status="pendiente" onclick="setManualQuoteStatusFilter('pendiente')">⏳ Pendientes</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "aceptado" ? "active" : ""}" data-status="aceptado" onclick="setManualQuoteStatusFilter('aceptado')">✓ Aceptados</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_revision" ? "active" : ""}" data-status="en_revision" onclick="setManualQuoteStatusFilter('en_revision')">🔍 En revisión</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_reparacion" ? "active" : ""}" data-status="en_reparacion" onclick="setManualQuoteStatusFilter('en_reparacion')">🔧 En reparación</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "listo" ? "active" : ""}" data-status="listo" onclick="setManualQuoteStatusFilter('listo')">✅ Listos</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "entregado" ? "active" : ""}" data-status="entregado" onclick="setManualQuoteStatusFilter('entregado')">📦 Entregados</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "cancelado" ? "active" : ""}" data-status="cancelado" onclick="setManualQuoteStatusFilter('cancelado')">✕ Cancelados</button>
           </div>
         </div>
 
         <div class="search-wrap" style="margin-bottom: 14px; max-width: 100%;">
           <span class="search-icon">🔍</span>
-          <input type="text" placeholder="Buscar por código, marca, modelo, trabajo o cliente..." value="${escapeHtml(manualQuoteSearchTerm)}" oninput="handleManualQuoteSearch(this.value)">
+          <input type="text" placeholder="Buscar por código, marca, modelo, trabajo, nombre o teléfono..." value="${escapeHtml(manualQuoteSearchTerm)}" oninput="handleManualQuoteSearch(this.value)">
         </div>
 
         <div class="mq-quotes-list" id="mq-quotes-list">
@@ -7188,11 +7116,10 @@ window.toggleManualQuoteAccordion = toggleManualQuoteAccordion;
 window.toggleQuotePinReveal = toggleQuotePinReveal;
 window.setManualQuoteStatusFilter = setManualQuoteStatusFilter;
 window.handleManualQuoteSearch = handleManualQuoteSearch;
-window.handleMqGoogleSignIn = handleMqGoogleSignIn;
-window.handleMqGoogleSignOut = handleMqGoogleSignOut;
 window.syncManualQuoteFormDraft = syncManualQuoteFormDraft;
 window.savePublicQuoteOrigin = savePublicQuoteOrigin;
 window.resetPublicQuoteOrigin = resetPublicQuoteOrigin;
+
 
 
 

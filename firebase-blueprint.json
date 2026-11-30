@@ -63,8 +63,8 @@
         },
         "status": {
           "type": "string",
-          "enum": ["pendiente", "aceptado", "en_reparacion", "listo", "cancelado"],
-          "description": "Estado del presupuesto"
+          "enum": ["pendiente", "aceptado", "en_revision", "en_reparacion", "listo", "entregado", "cancelado"],
+          "description": "Estado del presupuesto y seguimiento de reparación"
         },
         "createdByUid": {
           "type": "string",
