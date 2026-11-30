@@ -1,10 +1,6 @@
-// ========================================================
 // Tarifas y modelos exactos del presupuestador NISSA
-// Generado automáticamente desde el Panel de Administración NISSA
-// Fecha de actualización: 30/11/2026, 01:10:45
-// 100% Compatible con GitHub Pages (Costo $0)
-// ========================================================
-
+// Actualizado: 170 modelos exactos de Samsung individuales (Galaxy A, M, S, Z Flip, Z Fold).
+// Modelos de Samsung y Motorola configurados como "Consultar" presupuesto.
 var PRECIOS_WIDGET = {
   "whatsapp": "5491136620653",
   "businessName": "NISSA",
@@ -14465,5 +14461,9 @@ var PRECIOS_WIDGET = {
 };
 
 if (typeof window !== "undefined") {
+  // Limpiar cualquier borrador antiguo para forzar la nueva lista oficial completa
+  try {
+    localStorage.removeItem("nissa_cotizador_draft");
+  } catch (e) {}
   window.PRECIOS_WIDGET = PRECIOS_WIDGET;
 }

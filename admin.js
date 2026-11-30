@@ -8,15 +8,26 @@ let firebaseQuotesLoadPromise = null;
 
 async function getFirebaseQuotesModule() {
   if (firebaseQuotesMod) return firebaseQuotesMod;
+  if (window.NissaFirebaseQuotes) {
+    firebaseQuotesMod = window.NissaFirebaseQuotes;
+    return firebaseQuotesMod;
+  }
   if (!firebaseQuotesLoadPromise) {
-    firebaseQuotesLoadPromise = import("./src/firebaseQuotes.ts")
+    firebaseQuotesLoadPromise = import("./firebaseQuotes.js")
       .then((mod) => {
         firebaseQuotesMod = mod;
         return mod;
       })
-      .catch((err) => {
-        firebaseQuotesLoadPromise = null;
-        throw err;
+      .catch((err1) => {
+        return import("./src/firebaseQuotes.ts")
+          .then((mod2) => {
+            firebaseQuotesMod = mod2;
+            return mod2;
+          })
+          .catch((err2) => {
+            firebaseQuotesLoadPromise = null;
+            throw err2 || err1;
+          });
       });
   }
   return firebaseQuotesLoadPromise;
@@ -6609,7 +6620,9 @@ async function handleSaveManualQuote(e) {
   const deviceModel = String(mqFormDraft.deviceModel || "").trim();
   const repairTitle = String(mqFormDraft.repairTitle || "").trim();
   const diagnosis = String(mqFormDraft.diagnosis || "").trim();
-  const priceNum = Number(mqFormDraft.estimatedPrice);
+  const rawPriceInput = String(mqFormDraft.estimatedPrice || "").trim();
+  const priceParsed = parseAdminPriceMeta(rawPriceInput);
+  const priceNum = priceParsed.valid ? priceParsed.num : Number(rawPriceInput.replace(/\$/g, "").replace(/\./g, "").replace(/,/g, "").trim());
   const currency = mqFormDraft.currency === "USD" ? "USD" : "ARS";
   const warrantyText = String(mqFormDraft.warrantyText || "").trim();
   const estimatedTime = String(mqFormDraft.estimatedTime || "").trim();
@@ -6617,7 +6630,7 @@ async function handleSaveManualQuote(e) {
   const requireDeviceAccess = Boolean(mqFormDraft.requireDeviceAccess);
 
   if (!deviceModel || !repairTitle || Number.isNaN(priceNum) || priceNum <= 0) {
-    showAlert("⚠️ Completá modelo del celular, trabajo a realizar y un precio válido.");
+    showAlert("⚠️ Completá modelo del celular, trabajo a realizar y un precio válido (ej: 35000 o 35.000).");
     return;
   }
 
@@ -7007,7 +7020,7 @@ function renderPresupuestosSection() {
           <div class="mq-grid-2">
             <div class="form-group">
               <label for="mq-price">Precio estimado <span class="req">*</span></label>
-              <input type="number" id="mq-price" required min="1" step="100" placeholder="95000" value="${escapeHtml(mqFormDraft.estimatedPrice)}" oninput="syncManualQuoteFormDraft()">
+              <input type="text" inputmode="numeric" id="mq-price" required placeholder="Ej: 95.000 o 95000" value="${escapeHtml(mqFormDraft.estimatedPrice)}" oninput="syncManualQuoteFormDraft()">
             </div>
             <div class="form-group">
               <label for="mq-currency">Moneda</label>
