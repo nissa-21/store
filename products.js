@@ -1,6 +1,6 @@
 // Catálogo oficial de productos NISSA
 // Generado automáticamente desde el Panel de Administración NISSA
-// Actualizado: 30/11/2026, 12:53:55
+// Actualizado: 30/11/2026, 12:54:49
 // 100% Compatible con GitHub Pages (Costo $0)
 
 var products = [
