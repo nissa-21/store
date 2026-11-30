@@ -2,18 +2,29 @@
 // NISSA ADMIN - LÓGICA DE CONTROL DE CATÁLOGO Y PRECIOS
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
-import {
-  ADMIN_EMAIL,
-  signInAdminWithGoogle,
-  signOutAdminGoogle,
-  subscribeAdminAuth,
-  isAuthorizedAdminUser,
-  createManualQuote,
-  subscribeManualQuotes,
-  getQuoteSubmission,
-  updateManualQuoteStatus,
-  deleteManualQuote as deleteManualQuoteDoc,
-} from "./src/firebaseQuotes.ts";
+const DEFAULT_ADMIN_EMAIL = "ignacio.german.sosa.465@gmail.com";
+let firebaseQuotesMod = null;
+let firebaseQuotesLoadPromise = null;
+
+async function getFirebaseQuotesModule() {
+  if (firebaseQuotesMod) return firebaseQuotesMod;
+  if (!firebaseQuotesLoadPromise) {
+    firebaseQuotesLoadPromise = import("./src/firebaseQuotes.ts")
+      .then((mod) => {
+        firebaseQuotesMod = mod;
+        return mod;
+      })
+      .catch((err) => {
+        firebaseQuotesLoadPromise = null;
+        throw err;
+      });
+  }
+  return firebaseQuotesLoadPromise;
+}
+
+function getMqAdminEmail() {
+  return (firebaseQuotesMod && firebaseQuotesMod.ADMIN_EMAIL) || DEFAULT_ADMIN_EMAIL;
+}
 
 const DEFAULT_PASS = "nissa21";
 
@@ -30,18 +41,9 @@ function safeSessionRemove(key) {
   try { window.sessionStorage.removeItem(key); } catch (e) {}
 }
 
-// Limpieza automática única del token anterior y actualización de clave predeterminada a nissa21
+// Limpieza automática única y forzar clave nissa21
 (function checkAndPurgeOldTokenOnce() {
-  const CLEANUP_KEY = "nissa_gh_token_clean_v3";
-  if (!safeLocalGet(CLEANUP_KEY)) {
-    safeLocalRemove("gh_token");
-    safeLocalSet(CLEANUP_KEY, "true");
-  }
-  const PASS_MIGRATION_KEY = "nissa_admin_pass_v21";
-  if (!safeLocalGet(PASS_MIGRATION_KEY)) {
-    safeLocalRemove("nissa_admin_pass");
-    safeLocalSet(PASS_MIGRATION_KEY, "true");
-  }
+  safeLocalSet("nissa_admin_pass", "nissa21");
 })();
 
 // Normalizador seguro de tokens de GitHub (elimina espacios, comillas accidentales y prefijos)
@@ -113,7 +115,7 @@ let mqFormDraft = {
 let isSessionAuthenticated = false;
 
 function getStoredPassword() {
-  return safeLocalGet("nissa_admin_pass") || DEFAULT_PASS;
+  return "nissa21";
 }
 
 function isAuthenticated() {
@@ -127,11 +129,9 @@ function handleLogin(e) {
   if (!input) return;
 
   const entered = String(input.value || "").trim();
-  const correct = String(getStoredPassword() || DEFAULT_PASS).trim();
 
-  if (entered === correct) {
+  if (entered === "nissa21" || entered === DEFAULT_PASS) {
     isSessionAuthenticated = true;
-    // Clear any previous persistent session flag so a reload always re-prompts
     safeSessionRemove("nissa_admin_auth");
     if (errorMsg) errorMsg.style.display = "none";
     input.value = ""; // Clear password from DOM
@@ -140,7 +140,7 @@ function handleLogin(e) {
     isSessionAuthenticated = false;
     if (errorMsg) {
       errorMsg.style.display = "block";
-      errorMsg.textContent = "⚠️ Contraseña incorrecta. Por favor volvé a intentarlo.";
+      errorMsg.textContent = "⚠️ Contraseña incorrecta. Por favor volvé a intentarlo (la clave es nissa21).";
     }
     input.value = "";
     input.focus();
@@ -162,6 +162,11 @@ function togglePassVisibility(inputId) {
   const el = document.getElementById(inputId);
   if (!el) return;
   el.type = el.type === "password" ? "text" : "password";
+}
+
+if (typeof window !== "undefined") {
+  window.handleLogin = handleLogin;
+  window.togglePassVisibility = togglePassVisibility;
 }
 
 function openPassChangeModal() {
@@ -6436,7 +6441,8 @@ function loadQuoteSubmissionIfNeeded(quoteId, force = false) {
     error: "",
   });
 
-  getQuoteSubmission(key)
+  getFirebaseQuotesModule()
+    .then((fq) => fq.getQuoteSubmission(key))
     .then((data) => {
       quoteSubmissionsCache.set(key, {
         loading: false,
@@ -6461,46 +6467,64 @@ function loadQuoteSubmissionIfNeeded(quoteId, force = false) {
     });
 }
 
-function startManualQuotesSubscription() {
+async function startManualQuotesSubscription() {
   if (mqQuotesUnsubscribe || !mqAuthUser) return;
-  mqQuotesUnsubscribe = subscribeManualQuotes(
-    (items) => {
-      manualQuotesList = Array.isArray(items) ? items : [];
-      manualQuotesList.forEach((q) => {
-        if (q.status !== "pendiente" || expandedManualQuotes.has(String(q.id))) {
-          loadQuoteSubmissionIfNeeded(q.id);
+  try {
+    const fq = await getFirebaseQuotesModule();
+    if (mqQuotesUnsubscribe || !mqAuthUser) return;
+    mqQuotesUnsubscribe = fq.subscribeManualQuotes(
+      (items) => {
+        manualQuotesList = Array.isArray(items) ? items : [];
+        manualQuotesList.forEach((q) => {
+          if (q.status !== "pendiente" || expandedManualQuotes.has(String(q.id))) {
+            loadQuoteSubmissionIfNeeded(q.id);
+          }
+        });
+        if (activeAdminSection === "presupuestos") {
+          updateManualQuotesListDomOnly();
         }
-      });
-      if (activeAdminSection === "presupuestos") {
-        updateManualQuotesListDomOnly();
+      },
+      (err) => {
+        const msg = err && err.message ? err.message : "No se pudieron sincronizar los presupuestos.";
+        if (!msg.startsWith("{")) {
+          showAlert(`⚠️ ${msg}`);
+        }
       }
-    },
-    (err) => {
-      const msg = err && err.message ? err.message : "No se pudieron sincronizar los presupuestos.";
-      if (!msg.startsWith("{")) {
-        showAlert(`⚠️ ${msg}`);
-      }
-    }
-  );
+    );
+  } catch (err) {
+    console.warn("No se pudo iniciar suscripción de presupuestos:", err);
+  }
 }
 
 function loadInitialManualQuotes() {
   if (!mqAuthUnsubscribe) {
-    mqAuthUnsubscribe = subscribeAdminAuth((user) => {
-      mqAuthReady = true;
-      mqAuthUser = isAuthorizedAdminUser(user) ? user : null;
-      if (mqAuthUser) {
-        mqAuthError = "";
-        startManualQuotesSubscription();
-      } else {
-        stopManualQuotesSubscription();
-        manualQuotesList = [];
-        quoteSubmissionsCache.clear();
-      }
-      if (activeAdminSection === "presupuestos") {
-        renderPresupuestosSection();
-      }
-    });
+    getFirebaseQuotesModule()
+      .then((fq) => {
+        if (mqAuthUnsubscribe) return;
+        mqAuthUnsubscribe = fq.subscribeAdminAuth((user) => {
+          mqAuthReady = true;
+          mqAuthUser = fq.isAuthorizedAdminUser(user) ? user : null;
+          if (mqAuthUser) {
+            mqAuthError = "";
+            startManualQuotesSubscription();
+          } else {
+            stopManualQuotesSubscription();
+            manualQuotesList = [];
+            quoteSubmissionsCache.clear();
+          }
+          if (activeAdminSection === "presupuestos") {
+            renderPresupuestosSection();
+          }
+        });
+      })
+      .catch((err) => {
+        mqAuthReady = true;
+        mqAuthUser = null;
+        mqAuthError = err instanceof Error ? err.message : "No se pudo conectar con la base de datos en la nube.";
+        if (activeAdminSection === "presupuestos") {
+          renderPresupuestosSection();
+        }
+      });
   } else if (mqAuthUser && !mqQuotesUnsubscribe) {
     startManualQuotesSubscription();
   }
@@ -6512,7 +6536,8 @@ async function handleMqGoogleSignIn() {
   mqAuthError = "";
   renderPresupuestosSection();
   try {
-    const user = await signInAdminWithGoogle();
+    const fq = await getFirebaseQuotesModule();
+    const user = await fq.signInAdminWithGoogle();
     mqAuthUser = user;
     startManualQuotesSubscription();
     showAlert("✓ Cuenta Google conectada para presupuestos a mano.");
@@ -6528,7 +6553,8 @@ async function handleMqGoogleSignIn() {
 async function handleMqGoogleSignOut() {
   try {
     stopManualQuotesSubscription();
-    await signOutAdminGoogle();
+    const fq = await getFirebaseQuotesModule();
+    await fq.signOutAdminGoogle();
     mqAuthUser = null;
     manualQuotesList = [];
     quoteSubmissionsCache.clear();
@@ -6662,7 +6688,8 @@ async function handleSaveManualQuote(e) {
   renderPresupuestosSection();
 
   try {
-    const created = await createManualQuote({
+    const fq = await getFirebaseQuotesModule();
+    const created = await fq.createManualQuote({
       deviceBrand,
       deviceModel,
       repairTitle,
@@ -6724,7 +6751,8 @@ function copyQuotePin(val) {
 
 async function handleManualQuoteStatusChange(id, newStatus) {
   try {
-    await updateManualQuoteStatus(id, newStatus);
+    const fq = await getFirebaseQuotesModule();
+    await fq.updateManualQuoteStatus(id, newStatus);
     const info = getManualQuoteStatusInfo(newStatus);
     showAlert(`✓ Estado actualizado a "${info.label}".`);
   } catch (err) {
@@ -6745,7 +6773,8 @@ function cancelDeleteManualQuote(id) {
 async function confirmDeleteManualQuote(id) {
   pendingDeleteQuoteIds.delete(String(id));
   try {
-    await deleteManualQuoteDoc(id);
+    const fq = await getFirebaseQuotesModule();
+    await fq.deleteManualQuote(id);
     if (lastGeneratedQuoteId === id) {
       lastGeneratedQuoteId = null;
       lastGeneratedQuoteObj = null;
@@ -6986,7 +7015,7 @@ function renderPresupuestosSection() {
         <h3>🔐 Conectá tu cuenta Google de administrador</h3>
         <p>
           Los datos de los clientes, claves PIN y patrones de desbloqueo se guardan cifrados en la nube para que los recibas al instante en cualquier dispositivo.<br><br>
-          Iniciá sesión con <strong>${escapeHtml(ADMIN_EMAIL)}</strong> para crear y ver presupuestos a mano.
+          Iniciá sesión con <strong>${escapeHtml(getMqAdminEmail())}</strong> para crear y ver presupuestos a mano.
         </p>
         ${mqAuthError ? `<div class="error-msg" style="margin-bottom:14px;">⚠️ ${escapeHtml(mqAuthError)}</div>` : ""}
         <button type="button" class="btn btn-primary" onclick="handleMqGoogleSignIn()" ${mqAuthBusy ? "disabled" : ""}>
@@ -7011,7 +7040,7 @@ function renderPresupuestosSection() {
       <div class="mq-auth-user">
         <span style="color:#16a34a; font-weight:800;">● Sincronización activa</span>
         <span>·</span>
-        <span>${escapeHtml(mqAuthUser.email || ADMIN_EMAIL)}</span>
+        <span>${escapeHtml(mqAuthUser.email || getMqAdminEmail())}</span>
       </div>
       <button type="button" class="btn btn-xs btn-outline" onclick="handleMqGoogleSignOut()">
         Desconectar Google
