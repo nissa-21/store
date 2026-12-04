@@ -12,6 +12,8 @@
 html {
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 :root {
@@ -66,6 +68,8 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 button,
@@ -897,10 +901,12 @@ select {
 
 .re-model-dropdown-trigger {
   flex: 7;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 16px;
+  padding: 0 14px;
   background: transparent;
   border: none;
   cursor: pointer;
@@ -920,6 +926,8 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -929,27 +937,30 @@ select {
   color: var(--muted);
   font-size: 11px;
   margin-left: 8px;
+  flex-shrink: 0;
 }
 
 .re-model-bar-divider {
   width: 1px;
+  flex-shrink: 0;
   background-color: var(--line);
   margin: 8px 0;
 }
 
 .re-model-keyboard-btn {
-  flex: 3;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 12px;
+  padding: 0 14px;
   background: var(--bg);
   border: none;
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink);
+  white-space: nowrap;
   transition: background-color 0.15s ease, color 0.15s ease;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -980,10 +991,13 @@ select {
 .re-model-search-active .re-search-input-icon {
   font-size: 14px;
   color: var(--ink);
+  flex-shrink: 0;
 }
 
 .re-model-search-active input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   border: none;
   outline: none;
   font-size: 14px;
@@ -1141,6 +1155,7 @@ select {
   gap: 10px;
   text-align: left;
   min-height: 60px;
+  min-width: 0;
 }
 
 .re-repair-btn:hover {
@@ -1182,6 +1197,8 @@ select {
   text-transform: none;
   display: block;
   line-height: 1.3;
+  min-width: 0;
+  word-break: break-word;
 }
 
 .re-grid-consoles {
@@ -1269,15 +1286,15 @@ select {
 
 .re-garantias-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-top: 8px;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .re-garantias-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
+    grid-template-columns: 1fr;
+    gap: 10px;
   }
 }
 
@@ -1294,13 +1311,15 @@ select {
   transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), transform 0.2s var(--ease);
   gap: 6px;
   min-height: 88px;
+  min-width: 0;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .re-garantia-btn {
-    padding: 9px 7px 8px;
-    min-height: 82px;
-    border-radius: 12px;
+    padding: 13px 14px;
+    min-height: auto;
+    border-radius: 14px;
+    gap: 8px;
   }
 }
 
@@ -1339,9 +1358,9 @@ select {
   line-height: 1.2;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .re-garantia-title {
-    font-size: 12px;
+    font-size: 14px;
   }
 }
 
@@ -1356,9 +1375,9 @@ select {
   line-height: 1.25;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .re-garantia-sub {
-    font-size: 9.5px;
+    font-size: 12px;
   }
 }
 
@@ -1424,9 +1443,9 @@ select {
   color: var(--ink);
 }
 
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .re-garantia-price-val {
-    font-size: 11.5px;
+    font-size: 14.5px;
   }
 }
 
@@ -2055,6 +2074,10 @@ select {
   top: 12px;
   left: 12px;
   z-index: 2;
+  max-width: calc(100% - 24px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: rgba(10, 10, 11, 0.86);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -2070,10 +2093,10 @@ select {
 
 .product-card-photos-count {
   position: absolute;
-  top: 12px;
+  top: 192px;
   right: 12px;
   z-index: 2;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--line);
@@ -2086,6 +2109,7 @@ select {
   display: flex;
   align-items: center;
   gap: 4px;
+  white-space: nowrap;
 }
 
 .product-image {
@@ -2096,7 +2120,7 @@ select {
   justify-content: center;
   position: relative;
   overflow: hidden;
-  padding: 24px;
+  padding: 38px 24px 36px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -4513,7 +4537,19 @@ footer {
 @media (max-width: 768px) {
   .header-container {
     height: 58px;
-    padding: 0 16px;
+    padding: 0 14px;
+    gap: 10px;
+  }
+
+  .header-actions {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .terms-header-back {
+    padding: 7px 12px;
+    font-size: 12px;
+    white-space: nowrap;
   }
 
   .nav {
@@ -4522,7 +4558,9 @@ footer {
     top: 58px;
     left: 0;
     width: 100%;
-    background: rgba(255, 255, 255, 0.94);
+    max-height: calc(100vh - 58px);
+    overflow-y: auto;
+    background: rgba(255, 255, 255, 0.96);
     backdrop-filter: saturate(180%) blur(24px);
     -webkit-backdrop-filter: saturate(180%) blur(24px);
     padding: 16px 18px;
@@ -4550,28 +4588,28 @@ footer {
   }
 
   .welcome-banner-section {
-    padding: 36px 18px 44px;
+    padding: 32px 16px 40px;
   }
 
   .nissa-lab-strip {
-    margin-top: 32px;
+    margin-top: 28px;
     gap: 12px;
   }
 
   .cotizador-section {
-    padding: 44px 16px 56px;
+    padding: 40px 14px 52px;
   }
 
   .products-section {
-    padding: 48px 18px 64px;
+    padding: 44px 16px 60px;
   }
 
   .info-section {
-    padding: 48px 18px;
+    padding: 44px 16px;
   }
 
   .reviews-section {
-    padding: 48px 18px 64px;
+    padding: 44px 16px 60px;
   }
 
   .info-grid {
@@ -4594,18 +4632,55 @@ footer {
     width: 100%;
   }
 
+  #search-input,
+  .re-custom-inputs input,
+  .re-model-search-active input,
+  .mq-client-field input,
+  .mq-client-field textarea {
+    font-size: 16px;
+  }
+
+  .category {
+    min-height: 44px;
+    padding: 9px 16px;
+  }
+
+  .product-image {
+    height: 204px;
+    padding: 38px 18px 38px;
+  }
+
+  .product-card-badge-top {
+    top: 10px;
+    left: 10px;
+    max-width: calc(100% - 20px);
+    font-size: 9.5px;
+    padding: 4px 9px;
+  }
+
+  .product-card-photos-count {
+    top: 168px;
+    right: 10px;
+    font-size: 10px;
+    padding: 3px 8px;
+  }
+
   .terms-page-section {
     padding: 20px 14px 60px;
   }
 
   .terms-header-card {
-    padding: 24px 20px;
+    padding: 24px 18px;
     border-radius: 22px;
   }
 
   .terms-card {
-    padding: 20px 18px;
+    padding: 20px 16px;
     border-radius: 18px;
+  }
+
+  .terms-card-header > div:last-child {
+    min-width: 0;
   }
 
   .terms-footer-actions {
@@ -4627,6 +4702,10 @@ footer {
     padding: 0 14px;
   }
 
+  .product-breadcrumbs .crumb-current {
+    max-width: 100%;
+  }
+
   .pm-body-grid {
     padding: 18px 16px;
     border-radius: 22px;
@@ -4645,10 +4724,21 @@ footer {
     padding: 14px;
   }
 
+  .pm-gallery-badge-tag {
+    max-width: calc(100% - 28px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .pm-thumbnail-btn {
     width: 56px;
     height: 56px;
     flex: 0 0 56px;
+  }
+
+  .pm-tier-btn {
+    min-width: 0;
   }
 
   .pm-actions-row {
@@ -4663,6 +4753,27 @@ footer {
   .pm-btn-add-cart {
     width: 100%;
     min-width: 0;
+  }
+
+  .cart-price-line {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  #resenas #google-review-prev {
+    left: 6px !important;
+    width: 32px !important;
+    height: 32px !important;
+  }
+
+  #resenas #google-review-next {
+    right: 6px !important;
+    width: 32px !important;
+    height: 32px !important;
+  }
+
+  #resenas .google-review-slide {
+    padding: 18px 42px !important;
   }
 
   .mq-client-card {
@@ -4684,9 +4795,76 @@ footer {
   }
 }
 
+@media (max-width: 580px) {
+  .products-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .product-card {
+    border-radius: 20px;
+  }
+
+  .product-image {
+    height: 206px;
+    padding: 38px 20px 38px;
+  }
+
+  .product-card-badge-top {
+    top: 12px;
+    left: 12px;
+    max-width: calc(100% - 24px);
+    font-size: 10px;
+    padding: 4px 10px;
+  }
+
+  .product-card-photos-count {
+    top: 170px;
+    right: 12px;
+    font-size: 10.5px;
+    padding: 4px 9px;
+  }
+
+  .product-content {
+    padding: 16px;
+  }
+
+  .product-name {
+    font-size: 16px;
+    min-height: 0;
+  }
+
+  .price-table {
+    gap: 8px;
+  }
+
+  .price-row {
+    padding: 9px 11px;
+    border-radius: 12px;
+  }
+
+  .price-row .price-from {
+    font-size: 10.5px;
+  }
+
+  .price-row strong {
+    font-size: 14px;
+  }
+
+  .product-view-hint {
+    font-size: 13px;
+  }
+
+  .product-button {
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 13.5px;
+  }
+}
+
 @media (max-width: 540px) {
   .welcome-banner-section {
-    padding: 28px 14px 36px;
+    padding: 26px 14px 34px;
   }
 
   .welcome-media-stage {
@@ -4700,8 +4878,13 @@ footer {
   }
 
   .welcome-media-caption {
-    left: 14px;
-    bottom: 14px;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    max-width: calc(100% - 24px);
+    flex-wrap: wrap;
+    white-space: normal;
+    line-height: 1.3;
     padding: 6px 11px;
     font-size: 10px;
   }
@@ -4732,9 +4915,30 @@ footer {
   }
 
   .re-card {
-    padding: 24px 16px;
+    padding: 22px 15px;
     gap: 18px;
     border-radius: 22px;
+  }
+
+  .re-section-label {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .re-selected-summary-badge {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 13px;
+  }
+
+  #re-brand-selected-badge {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .re-grid-repairs {
+    grid-template-columns: 1fr;
+    gap: 8px;
   }
 
   .re-btn-cat {
@@ -4748,73 +4952,32 @@ footer {
   }
 
   .re-summary-card {
-    padding: 18px 16px;
+    padding: 16px 14px;
     border-radius: 16px;
   }
 
   .re-summary-price-box {
-    padding: 12px 16px;
+    padding: 12px 14px;
     align-items: flex-start;
     min-width: 100%;
   }
 
   .products-section {
-    padding: 36px 12px 56px;
+    padding: 36px 14px 56px;
   }
 
-  .products-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
-  }
-
-  .product-card {
-    border-radius: 16px;
-  }
-
-  .product-image {
-    height: 150px;
-    padding: 14px;
-  }
-
-  .product-content {
-    padding: 12px;
-  }
-
-  .product-name {
-    font-size: 13.5px;
-    min-height: 36px;
-  }
-
-  .price-table {
-    gap: 4px;
-  }
-
-  .price-row {
-    padding: 6px 8px;
-    border-radius: 10px;
-  }
-
-  .price-row .price-from {
-    font-size: 9px;
-  }
-
-  .price-row strong {
-    font-size: 12px;
-  }
-
-  .product-view-hint {
-    font-size: 11.5px;
-  }
-
-  .product-button {
-    min-height: 44px;
-    padding: 8px 10px;
-    font-size: 12px;
+  .info-card {
+    padding: 18px 16px;
+    gap: 12px;
   }
 
   #resenas #empretienda-google-reviews-root {
-    padding: 24px 16px !important;
+    padding: 22px 14px !important;
     border-radius: 22px !important;
+  }
+
+  .footer {
+    padding-bottom: 84px;
   }
 
   .whatsapp-button {
@@ -4827,6 +4990,28 @@ footer {
   .whatsapp-button svg {
     width: 28px;
     height: 28px;
+  }
+}
+
+@media (max-width: 420px) {
+  .pm-pricing-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pm-pricing-subtotal-col {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .re-model-dropdown-trigger {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .re-model-keyboard-btn {
+    padding: 0 10px;
+    font-size: 12px;
   }
 }
 

@@ -660,9 +660,9 @@ function checkRoute() {
   const presupuestoSection = document.getElementById("presupuesto-cliente-section");
   if (nav) nav.classList.remove("active");
 
-  // 0. Verificar si llegó un link corto de presupuesto Firebase (?q=... o /p/...)
-  const firebaseQuoteId = searchParams.get("q") || (pathname.match(/^\/(?:p|presupuesto)\/([a-zA-Z0-9_-]+)/i) || [])[1];
-  if (firebaseQuoteId && presupuestoSection) {
+  // 0. Verificar si llegó un link corto de presupuesto (?q=... o /p/...)
+  const shortQuoteId = searchParams.get("q") || (pathname.match(/^\/(?:p|presupuesto)\/([a-zA-Z0-9_-]+)/i) || [])[1];
+  if (shortQuoteId && presupuestoSection) {
     document.documentElement.classList.add("is-quote-route");
     if (mainContent) mainContent.style.display = "none";
     if (productoSection) productoSection.style.display = "none";

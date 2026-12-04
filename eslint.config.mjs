@@ -1,8 +1,5 @@
-import firebaseRulesPlugin from '@firebase/eslint-plugin-security-rules';
-
 export default [
   {
-    ignores: ['dist/**/*', 'node_modules/**/*'],
+    ignores: ['dist/**/*', 'node_modules/**/*', 'githubQuotes.js', 'public/githubQuotes.js'],
   },
-  firebaseRulesPlugin.configs['flat/recommended'],
 ];

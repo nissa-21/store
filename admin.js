@@ -2,39 +2,46 @@
 // NISSA ADMIN - LÓGICA DE CONTROL DE CATÁLOGO Y PRECIOS
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
-const DEFAULT_ADMIN_EMAIL = "ignacio.german.sosa.465@gmail.com";
-let firebaseQuotesMod = null;
-let firebaseQuotesLoadPromise = null;
+let githubQuotesMod = null;
+let githubQuotesLoadPromise = null;
 
-async function getFirebaseQuotesModule() {
-  if (firebaseQuotesMod) return firebaseQuotesMod;
-  if (window.NissaFirebaseQuotes) {
-    firebaseQuotesMod = window.NissaFirebaseQuotes;
-    return firebaseQuotesMod;
+async function getGithubQuotesModule() {
+  if (githubQuotesMod) return githubQuotesMod;
+  if (typeof window !== "undefined" && window.NissaGithubQuotes) {
+    githubQuotesMod = window.NissaGithubQuotes;
+    return githubQuotesMod;
   }
-  if (!firebaseQuotesLoadPromise) {
-    firebaseQuotesLoadPromise = import("./firebaseQuotes.js")
+  if (!githubQuotesLoadPromise) {
+    githubQuotesLoadPromise = import("./githubQuotes.js")
       .then((mod) => {
-        firebaseQuotesMod = mod;
-        return mod;
+        githubQuotesMod = (typeof window !== "undefined" && window.NissaGithubQuotes) || mod;
+        return githubQuotesMod;
       })
       .catch((err1) => {
-        return import("./src/firebaseQuotes.ts")
+        return import("./src/githubQuotes.ts")
           .then((mod2) => {
-            firebaseQuotesMod = mod2;
+            githubQuotesMod = mod2;
             return mod2;
           })
           .catch((err2) => {
-            firebaseQuotesLoadPromise = null;
+            githubQuotesLoadPromise = null;
             throw err2 || err1;
           });
       });
   }
-  return firebaseQuotesLoadPromise;
+  return githubQuotesLoadPromise;
 }
 
-function getMqAdminEmail() {
-  return (firebaseQuotesMod && firebaseQuotesMod.ADMIN_EMAIL) || DEFAULT_ADMIN_EMAIL;
+function getQuotesRepoCfg() {
+  const cfg = typeof getGithubConfig === "function"
+    ? getGithubConfig()
+    : { owner: "nissa-21", repo: "store", branch: "main", token: "" };
+  return {
+    owner: cfg.owner,
+    repo: cfg.repo,
+    branch: cfg.branch,
+    token: cfg.token || "",
+  };
 }
 
 const DEFAULT_PASS = "nissa21";
@@ -89,13 +96,13 @@ let originalSiteConfigBackup = null;
 let activeEsteticaSubtab = "orden";
 let pendingBannerFileState = { dataUrl: "", filename: "" };
 
-// Estado de Presupuestos a Mano (Firebase Firestore + Google Auth)
-let mqAuthUser = null;
-let mqAuthReady = false;
-let mqAuthUnsubscribe = null;
-let mqQuotesUnsubscribe = null;
+// Estado de Presupuestos a Mano (GitHub REST API)
 let manualQuotesList = [];
+let mqLoadingList = false;
+let mqListLoadedOnce = false;
+let mqListError = "";
 const quoteSubmissionsCache = new Map();
+const quoteInternalCache = new Map();
 let lastGeneratedQuoteId = null;
 let lastGeneratedQuoteObj = null;
 let manualQuoteSearchTerm = "";
@@ -104,18 +111,32 @@ const expandedManualQuotes = new Set();
 const revealedQuotePins = new Set();
 const pendingDeleteQuoteIds = new Set();
 let mqSubmitting = false;
-let mqAuthBusy = false;
-let mqAuthError = "";
+let editingManualQuoteId = null;
+let activeDossierQuoteId = null;
+let activeDossierTab = "resumen";
+let dossierInspectionDrafts = { entry: null, delivery: null };
 let mqFormDraft = {
+  deviceCategory: "celulares",
   deviceBrand: "",
   deviceModel: "",
+  deviceSerialOrImei: "",
+  deviceReceptionState: "",
+  clientFirstName: "",
+  clientLastName: "",
+  clientDni: "",
+  clientPhone: "",
+  clientWhatsapp: "",
+  clientEmail: "",
+  clientAddress: "",
   repairTitle: "",
   diagnosis: "",
+  workToPerform: "",
   estimatedPrice: "",
   currency: "ARS",
   warrantyText: "30 días de garantía",
   estimatedTime: "",
   notesForClient: "",
+  privateNotes: "",
   requireDeviceAccess: true,
 };
 
@@ -163,6 +184,8 @@ function handleLogout() {
     isSessionAuthenticated = false;
     safeSessionRemove("nissa_admin_auth");
     stopManualQuotesSubscription();
+    if (typeof closeQuoteDossierModal === "function") closeQuoteDossierModal();
+    if (typeof closeEditManualQuoteModal === "function") closeEditManualQuoteModal();
     const input = document.getElementById("admin-pass");
     if (input) input.value = "";
     showLoginScreen();
@@ -1869,9 +1892,10 @@ async function callGithubApi(url, { method = "GET", token = "", body = null } = 
   };
   const directOptions = {
     method,
-    headers: directHeaders
+    headers: directHeaders,
+    cache: "no-store"
   };
-  if (body && (method === "POST" || method === "PUT" || method === "PATCH")) {
+  if (body && (method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE")) {
     directHeaders["Content-Type"] = "application/json";
     directOptions.body = typeof body === "string" ? body : JSON.stringify(body);
   }
@@ -2349,13 +2373,23 @@ function saveGithubConfig(e) {
   localStorage.setItem("gh_branch", branch);
   localStorage.setItem("gh_path", path);
 
+  if (currentSiteConfig) {
+    currentSiteConfig.quotesRepo = { owner, repo, branch };
+  }
+
   if (enteredToken) {
     localStorage.setItem("gh_token", enteredToken);
     showAlert("✓ Configuración y nuevo Token de GitHub guardados correctamente en este navegador.");
+    if (isSessionAuthenticated) {
+      refreshManualQuotesFromGithub(true);
+    }
   } else if (!localStorage.getItem("gh_token")) {
     showAlert("✓ Configuración de repositorio guardada. Recordá ingresar tu Token para publicar cambios.");
   } else {
     showAlert("✓ Configuración guardada (se conserva el token ya almacenado).");
+    if (isSessionAuthenticated) {
+      refreshManualQuotesFromGithub(true);
+    }
   }
 
   closeGithubModal();
@@ -2761,7 +2795,9 @@ function switchAdminSection(section) {
   } else if (section === "estetica") {
     renderEstetica();
   } else if (section === "presupuestos") {
-    loadInitialManualQuotes();
+    if (!mqListLoadedOnce && !mqLoadingList) {
+      loadInitialManualQuotes();
+    }
     renderPresupuestosSection();
   }
 }
@@ -6269,9 +6305,112 @@ window.saveWarrantyAdjustmentsSettings = saveWarrantyAdjustmentsSettings;
 window.updateRepairPriceAndDiscount = updateRepairPriceAndDiscount;
 
 // ========================================================
-// 11. PRESUPUESTOS A MANO & ÓRDENES DE CELULARES (FIREBASE)
+// 11. PRESUPUESTOS A MANO & GESTIÓN TÉCNICA COMPLETA (GITHUB API)
 // ========================================================
 const MQ_PUBLIC_ORIGIN_KEY = "nissa_public_quote_origin";
+
+const MQ_FALLBACK_CATEGORIES = {
+  celulares: { label: "Celulares", icon: "📱" },
+  notebooks: { label: "Notebooks", icon: "💻" },
+  consolas_ps: { label: "Consolas PlayStation", icon: "🎮" },
+  mandos: { label: "Mandos y joysticks", icon: "🕹️" },
+  otros: { label: "Otros dispositivos", icon: "🔧" },
+};
+
+const MQ_FALLBACK_STATUSES = [
+  { key: "pendiente", label: "Presupuesto pendiente", shortLabel: "Pendiente", icon: "⏳", cssClass: "st-pendiente" },
+  { key: "aceptado", label: "Presupuesto aceptado", shortLabel: "Aceptado", icon: "✓", cssClass: "st-aceptado" },
+  { key: "equipo_recibido", label: "Equipo recibido", shortLabel: "Recibido", icon: "📥", cssClass: "st-equipo_recibido" },
+  { key: "en_diagnostico", label: "En diagnóstico", shortLabel: "Diagnóstico", icon: "🔍", cssClass: "st-en_diagnostico" },
+  { key: "esperando_autorizacion", label: "Esperando autorización", shortLabel: "Esp. autoriz.", icon: "📝", cssClass: "st-esperando_autorizacion" },
+  { key: "esperando_repuesto", label: "Esperando repuesto", shortLabel: "Esp. repuesto", icon: "📦", cssClass: "st-esperando_repuesto" },
+  { key: "en_reparacion", label: "En reparación", shortLabel: "Reparando", icon: "🔧", cssClass: "st-en_reparacion" },
+  { key: "en_pruebas", label: "En pruebas y control de calidad", shortLabel: "En pruebas", icon: "🧪", cssClass: "st-en_pruebas" },
+  { key: "reparacion_finalizada", label: "Reparación finalizada", shortLabel: "Finalizada", icon: "🛠️", cssClass: "st-reparacion_finalizada" },
+  { key: "listo", label: "Listo para retirar", shortLabel: "Listo", icon: "✅", cssClass: "st-listo" },
+  { key: "entregado", label: "Entregado", shortLabel: "Entregado", icon: "🤝", cssClass: "st-entregado" },
+  { key: "cancelado", label: "Cancelado", shortLabel: "Cancelado", icon: "✕", cssClass: "st-cancelado" },
+];
+
+const MQ_FALLBACK_INSPECTION_OPTIONS = [
+  { value: "funciona", label: "Funciona correctamente", shortLabel: "Funciona" },
+  { value: "no_funciona", label: "No funciona", shortLabel: "No funciona" },
+  { value: "con_fallas", label: "Presenta fallas", shortLabel: "Con fallas" },
+  { value: "no_probado", label: "No probado", shortLabel: "No probado" },
+  { value: "no_corresponde", label: "No corresponde", shortLabel: "N/C" },
+];
+
+function getMqCategoryMeta(cat) {
+  const gq = githubQuotesMod || window.NissaGithubQuotes;
+  const labels = (gq && gq.DEVICE_CATEGORY_LABELS) || MQ_FALLBACK_CATEGORIES;
+  const normalized = gq && typeof gq.normalizeDeviceCategory === "function"
+    ? gq.normalizeDeviceCategory(cat)
+    : (labels[cat] ? cat : "celulares");
+  return { key: normalized, ...(labels[normalized] || MQ_FALLBACK_CATEGORIES.celulares) };
+}
+
+function getMqInspectionOptions() {
+  const gq = githubQuotesMod || window.NissaGithubQuotes;
+  return (gq && Array.isArray(gq.INSPECTION_STATUS_OPTIONS) && gq.INSPECTION_STATUS_OPTIONS) || MQ_FALLBACK_INSPECTION_OPTIONS;
+}
+
+function getMqInspectionStateLabel(stateValue) {
+  const opts = getMqInspectionOptions();
+  const found = opts.find((o) => (o.value || o.key) === stateValue);
+  return found ? found.label : "No probado";
+}
+
+function getMqStatusList() {
+  const gq = githubQuotesMod || window.NissaGithubQuotes;
+  return (gq && Array.isArray(gq.QUOTE_STATUS_LIST) && gq.QUOTE_STATUS_LIST) || MQ_FALLBACK_STATUSES;
+}
+
+function getManualQuoteStatusInfo(status) {
+  const gq = githubQuotesMod || window.NissaGithubQuotes;
+  if (gq && typeof gq.getStatusMeta === "function") {
+    const meta = gq.getStatusMeta(status);
+    return {
+      key: meta.key,
+      label: meta.label,
+      shortLabel: meta.shortLabel || meta.label,
+      icon: meta.icon,
+      cls: meta.cssClass || `st-${meta.key}`,
+    };
+  }
+  if (status === "en_revision") {
+    return { key: "en_diagnostico", label: "En diagnóstico", shortLabel: "Diagnóstico", icon: "🔍", cls: "st-en_diagnostico" };
+  }
+  if (status === "rechazado") {
+    return { key: "rechazado", label: "Presupuesto rechazado", shortLabel: "Rechazado", icon: "✕", cls: "st-rechazado" };
+  }
+  const found = MQ_FALLBACK_STATUSES.find((s) => s.key === status);
+  if (found) {
+    return { key: found.key, label: found.label, shortLabel: found.shortLabel, icon: found.icon, cls: found.cssClass };
+  }
+  return { key: "pendiente", label: "Presupuesto pendiente", shortLabel: "Pendiente", icon: "⏳", cls: "st-pendiente" };
+}
+
+function parseQuotePriceValue(raw, gq) {
+  const mod = gq || githubQuotesMod || window.NissaGithubQuotes;
+  if (mod && typeof mod.parseFlexiblePrice === "function") {
+    return mod.parseFlexiblePrice(raw);
+  }
+  let cleaned = String(raw ?? "")
+    .replace(/\$/g, "")
+    .replace(/ARS/gi, "")
+    .replace(/USD/gi, "")
+    .replace(/\s+/g, "")
+    .trim();
+  if (!cleaned) return NaN;
+  const esMatch = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(cleaned);
+  if (esMatch) {
+    cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+  } else {
+    cleaned = cleaned.replace(/,/g, ".");
+  }
+  const num = Number(cleaned);
+  return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : NaN;
+}
 
 function getSavedPublicQuoteOrigin() {
   try {
@@ -6285,7 +6424,7 @@ function getSavedPublicQuoteOrigin() {
 
 function getPublicStoreBaseUrl(useCurrentOrigin = false) {
   if (typeof window === "undefined") {
-    return "https://nissa.tienda/";
+    return "https://nissa.com.ar/";
   }
   const savedCustom = !useCurrentOrigin ? getSavedPublicQuoteOrigin() : "";
   let origin = window.location.origin;
@@ -6349,15 +6488,9 @@ function formatQuotePrice(amount, currency = "ARS") {
   return currency === "USD" ? `USD ${formatted}` : `$${formatted}`;
 }
 
-function formatFirestoreDate(ts) {
+function formatQuoteDate(ts) {
   if (!ts) return "";
   try {
-    if (typeof ts.toDate === "function") {
-      return ts.toDate().toLocaleDateString("es-AR");
-    }
-    if (typeof ts === "object" && typeof ts.seconds === "number") {
-      return new Date(ts.seconds * 1000).toLocaleDateString("es-AR");
-    }
     const d = new Date(ts);
     return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("es-AR");
   } catch (e) {
@@ -6365,12 +6498,10 @@ function formatFirestoreDate(ts) {
   }
 }
 
-function formatFirestoreDateTime(ts) {
+function formatQuoteDateTime(ts) {
   if (!ts) return "";
   try {
-    const d = typeof ts.toDate === "function"
-      ? ts.toDate()
-      : (typeof ts === "object" && typeof ts.seconds === "number" ? new Date(ts.seconds * 1000) : new Date(ts));
+    const d = new Date(ts);
     if (Number.isNaN(d.getTime())) return "";
     return d.toLocaleString("es-AR", {
       day: "2-digit",
@@ -6384,25 +6515,69 @@ function formatFirestoreDateTime(ts) {
   }
 }
 
-function getManualQuoteStatusInfo(status) {
-  switch (status) {
-    case "aceptado":
-      return { label: "Aceptado", icon: "✓", cls: "st-aceptado" };
-    case "aceptado":
-      return { label: "Aceptado", icon: "✓", cls: "st-aceptado" };
-    case "en_revision":
-      return { label: "En revisión", icon: "🔍", cls: "st-en_revision" };
-    case "en_reparacion":
-      return { label: "En reparación", icon: "🔧", cls: "st-en_reparacion" };
-    case "listo":
-      return { label: "Listo para retirar", icon: "✅", cls: "st-listo" };
-    case "entregado":
-      return { label: "Entregado", icon: "📦", cls: "st-entregado" };
-    case "cancelado":
-      return { label: "Cancelado", icon: "✕", cls: "st-cancelado" };
-    default:
-      return { label: "Pendiente", icon: "⏳", cls: "st-pendiente" };
+function extractInternalFromRecord(record) {
+  const gq = githubQuotesMod || window.NissaGithubQuotes;
+  if (gq && typeof gq.extractInternalQuoteData === "function") {
+    return gq.extractInternalQuoteData(record);
   }
+  return {
+    quoteId: String(record?.id || ""),
+    privateNotes: record?.privateNotes || "",
+    customComponents: Array.isArray(record?.customComponents) ? record.customComponents : [],
+    hiddenDefaultComponents: Array.isArray(record?.hiddenDefaultComponents) ? record.hiddenDefaultComponents : [],
+    inspectionEntry: record?.inspectionEntry || null,
+    inspectionDelivery: record?.inspectionDelivery || null,
+    interventionHistory: Array.isArray(record?.interventionHistory) ? record.interventionHistory : [],
+    updatedAt: record?.updatedAt || "",
+  };
+}
+
+function syncLocalQuoteCache(record) {
+  if (!record || !record.id) return;
+  const key = String(record.id);
+  const idx = manualQuotesList.findIndex((item) => String(item.id) === key);
+  if (idx >= 0) {
+    manualQuotesList[idx] = record;
+  } else {
+    manualQuotesList.unshift(record);
+  }
+  manualQuotesList.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+
+  quoteSubmissionsCache.set(key, {
+    loading: false,
+    loaded: true,
+    data: record.clientSubmission || null,
+    error: "",
+  });
+  quoteInternalCache.set(key, {
+    loading: false,
+    loaded: true,
+    data: extractInternalFromRecord(record),
+  });
+}
+
+function getEffectiveClientInfo(q) {
+  const subEntry = quoteSubmissionsCache.get(String(q.id));
+  const sub = (subEntry && subEntry.data) || q.clientSubmission || null;
+  const firstName = (sub && sub.customerFirstName) || q.clientFirstName || "";
+  const lastName = (sub && sub.customerLastName) || q.clientLastName || "";
+  const fullName =
+    (sub && sub.customerName) ||
+    [firstName, lastName].filter(Boolean).join(" ") ||
+    q.clientName ||
+    "";
+  return {
+    sub,
+    subLoading: Boolean(subEntry && subEntry.loading),
+    firstName,
+    lastName,
+    name: fullName,
+    phone: (sub && sub.customerPhone) || q.clientPhone || "",
+    whatsapp: q.clientWhatsapp || (sub && sub.customerPhone) || q.clientPhone || "",
+    dni: (sub && sub.customerDni) || q.clientDni || "",
+    email: (sub && sub.customerEmail) || q.clientEmail || "",
+    address: (sub && sub.customerAddress) || q.clientAddress || "",
+  };
 }
 
 function getQuoteWhatsAppHref(q) {
@@ -6412,45 +6587,132 @@ function getQuoteWhatsAppHref(q) {
     || (currentCotizador && currentCotizador.businessName)
     || "NISSA";
   const fullModel = [q.deviceBrand, q.deviceModel].filter(Boolean).join(" ");
-  const subEntry = quoteSubmissionsCache.get(String(q.id));
-  const sub = subEntry && subEntry.data ? subEntry.data : null;
+  const info = getEffectiveClientInfo(q);
+  const greetingName = info.name ? ` ${info.name}` : "";
 
-  const text = `¡Hola! Te enviamos el presupuesto ${q.quoteNumber || ""} de *${businessName}* para tu *${fullModel}*:\n\n` +
-    `• Trabajo: ${q.repairTitle}\n` +
+  const text = `¡Hola${greetingName}! Te enviamos el presupuesto ${q.quoteNumber || ""} de *${businessName}* para tu *${fullModel}*:\n\n` +
+    `• Reparación: ${q.repairTitle}\n` +
     `• Total: ${formatQuotePrice(q.estimatedPrice, q.currency)}\n` +
     (q.warrantyText ? `• Garantía: ${q.warrantyText}\n` : "") +
     (q.estimatedTime ? `• Demora estimada: ${q.estimatedTime}\n` : "") +
     (q.diagnosis ? `• Diagnóstico: ${q.diagnosis}\n` : "") +
-    `\n👉 Ingresá a este enlace para ver el detalle, aceptar la reparación y seguir el estado en vivo de tu equipo:\n${link}`;
+    `\n👉 Ingresá a este enlace para ver el detalle, aceptar o rechazar el presupuesto y seguir el avance paso a paso:\n${link}`;
 
-  const cleanPhone = sub && sub.customerPhone ? String(sub.customerPhone).replace(/\D/g, "") : "";
+  const cleanPhone = info.whatsapp ? String(info.whatsapp).replace(/\D/g, "") : "";
   return cleanPhone
     ? `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
     : `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
-function getClientReplyWhatsAppHref(sub, q) {
-  if (!sub || !sub.customerPhone) return "";
-  const cleanPhone = String(sub.customerPhone).replace(/\D/g, "");
+function getClientReplyWhatsAppHref(info, q) {
+  const rawPhone = (info && (info.whatsapp || info.phone)) || "";
+  const cleanPhone = String(rawPhone).replace(/\D/g, "");
   if (!cleanPhone) return "";
   const fullModel = [q.deviceBrand, q.deviceModel].filter(Boolean).join(" ");
-  const msg = `Hola ${sub.customerName || ""}! Te escribimos desde NISSA por tu ${fullModel} (${q.quoteNumber || ""}).`;
+  const msg = `Hola ${info.name || ""}! Te escribimos desde NISSA por tu ${fullModel} (${q.quoteNumber || ""}).`;
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(msg)}`;
 }
 
 function stopManualQuotesSubscription() {
-  if (typeof mqQuotesUnsubscribe === "function") {
-    try {
-      mqQuotesUnsubscribe();
-    } catch (e) {}
-    mqQuotesUnsubscribe = null;
+  // No persistent sockets used with GitHub REST API; reset transient loading flags.
+  mqLoadingList = false;
+}
+
+async function refreshManualQuotesFromGithub(silent = false) {
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    mqLoadingList = false;
+    mqListError = "";
+    if (activeAdminSection === "presupuestos") {
+      renderPresupuestosSection();
+    }
+    return [];
   }
+
+  mqLoadingList = true;
+  mqListError = "";
+  const syncBtn = document.getElementById("mq-sync-btn");
+  if (syncBtn) {
+    syncBtn.disabled = true;
+    syncBtn.textContent = "⏳ Sincronizando...";
+  }
+
+  try {
+    const gq = await getGithubQuotesModule();
+    const items = await gq.listManualQuotes(cfg);
+    manualQuotesList = Array.isArray(items) ? items : [];
+    mqListLoadedOnce = true;
+
+    quoteSubmissionsCache.clear();
+    quoteInternalCache.clear();
+    manualQuotesList.forEach((rec) => {
+      const k = String(rec.id);
+      quoteSubmissionsCache.set(k, {
+        loading: false,
+        loaded: true,
+        data: rec.clientSubmission || null,
+        error: "",
+      });
+      quoteInternalCache.set(k, {
+        loading: false,
+        loaded: true,
+        data: extractInternalFromRecord(rec),
+      });
+    });
+
+    if (activeAdminSection === "presupuestos") {
+      updateManualQuotesListDomOnly();
+    }
+    if (activeDossierQuoteId) {
+      const exists = manualQuotesList.find((item) => String(item.id) === String(activeDossierQuoteId));
+      if (exists && activeDossierTab === "resumen") {
+        const noteInput = document.getElementById("dq-status-note");
+        if (!noteInput || document.activeElement !== noteInput) {
+          renderQuoteDossierModalBody();
+        }
+      }
+    }
+    if (!silent) {
+      showAlert(`✓ ${manualQuotesList.length} presupuesto(s) sincronizados desde GitHub.`);
+    }
+    return manualQuotesList;
+  } catch (err) {
+    mqListError = err instanceof Error ? err.message : "No se pudieron sincronizar los presupuestos desde GitHub.";
+    if (!silent) {
+      showAlert(`⚠️ ${mqListError}`);
+    }
+    if (activeAdminSection === "presupuestos") {
+      renderPresupuestosSection();
+    }
+    return manualQuotesList;
+  } finally {
+    mqLoadingList = false;
+    const btnAfter = document.getElementById("mq-sync-btn");
+    if (btnAfter) {
+      btnAfter.disabled = false;
+      btnAfter.textContent = "🔄 Sincronizar";
+    }
+  }
+}
+
+function loadInitialManualQuotes() {
+  refreshManualQuotesFromGithub(true);
 }
 
 function loadQuoteSubmissionIfNeeded(quoteId, force = false) {
   const key = String(quoteId);
   const current = quoteSubmissionsCache.get(key);
-  if (!force && current && (current.loading || current.loaded)) return;
+  if (!force && current && (current.loading || current.loaded)) return Promise.resolve(current.data);
+
+  const localRec = manualQuotesList.find((item) => String(item.id) === key);
+  if (!force && localRec) {
+    const sub = localRec.clientSubmission || null;
+    quoteSubmissionsCache.set(key, { loading: false, loaded: true, data: sub, error: "" });
+    return Promise.resolve(sub);
+  }
+
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) return Promise.resolve(null);
 
   quoteSubmissionsCache.set(key, {
     loading: true,
@@ -6459,92 +6721,124 @@ function loadQuoteSubmissionIfNeeded(quoteId, force = false) {
     error: "",
   });
 
-  getFirebaseQuotesModule()
-    .then((fq) => fq.getQuoteSubmission(key))
-    .then((data) => {
-      quoteSubmissionsCache.set(key, {
-        loading: false,
-        loaded: true,
-        data,
-        error: "",
-      });
+  return getGithubQuotesModule()
+    .then((gq) => gq.getManualQuoteById(key, cfg))
+    .then((rec) => {
+      if (rec) syncLocalQuoteCache(rec);
+      const sub = rec ? rec.clientSubmission || null : null;
       if (activeAdminSection === "presupuestos") {
         updateManualQuotesListDomOnly();
       }
+      if (activeDossierQuoteId === key && activeDossierTab === "resumen") {
+        renderQuoteDossierModalBody();
+      }
+      return sub;
     })
     .catch(() => {
       quoteSubmissionsCache.set(key, {
         loading: false,
         loaded: true,
-        data: null,
+        data: current ? current.data : null,
         error: "No se pudieron cargar los datos del cliente.",
       });
-      if (activeAdminSection === "presupuestos") {
-        updateManualQuotesListDomOnly();
-      }
+      return null;
     });
 }
 
-async function startManualQuotesSubscription() {
-  if (mqQuotesUnsubscribe) return;
-  try {
-    const fq = await getFirebaseQuotesModule();
-    if (mqQuotesUnsubscribe) return;
-    mqQuotesUnsubscribe = fq.subscribeManualQuotes(
-      (items) => {
-        manualQuotesList = Array.isArray(items) ? items : [];
-        manualQuotesList.forEach((q) => {
-          if (q.status !== "pendiente" || expandedManualQuotes.has(String(q.id))) {
-            loadQuoteSubmissionIfNeeded(q.id);
-          }
-        });
-        if (activeAdminSection === "presupuestos") {
-          updateManualQuotesListDomOnly();
-        }
-      },
-      (err) => {
-        console.warn("Aviso suscripción presupuestos:", err);
-      }
-    );
-  } catch (err) {
-    console.warn("No se pudo iniciar suscripción de presupuestos:", err);
-  }
-}
+function loadQuoteInternalIfNeeded(quoteId, force = false) {
+  const key = String(quoteId);
+  const current = quoteInternalCache.get(key);
+  if (!force && current && (current.loading || current.loaded)) return Promise.resolve(current.data);
 
-function loadInitialManualQuotes() {
-  startManualQuotesSubscription();
+  const localRec = manualQuotesList.find((item) => String(item.id) === key);
+  if (!force && localRec) {
+    const data = extractInternalFromRecord(localRec);
+    quoteInternalCache.set(key, { loading: false, loaded: true, data });
+    return Promise.resolve(data);
+  }
+
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) return Promise.resolve(null);
+
+  quoteInternalCache.set(key, {
+    loading: true,
+    loaded: false,
+    data: current ? current.data : null,
+  });
+
+  return getGithubQuotesModule()
+    .then((gq) => gq.getManualQuoteById(key, cfg))
+    .then((rec) => {
+      if (rec) syncLocalQuoteCache(rec);
+      const data = rec ? extractInternalFromRecord(rec) : null;
+      if (activeDossierQuoteId === key && activeDossierTab === "resumen") {
+        renderQuoteDossierModalBody();
+      }
+      return data;
+    })
+    .catch(() => {
+      quoteInternalCache.set(key, {
+        loading: false,
+        loaded: true,
+        data: current ? current.data : null,
+      });
+      return null;
+    });
 }
 
 function syncManualQuoteFormDraft() {
+  const catEl = document.getElementById("mq-category");
   const brandEl = document.getElementById("mq-brand");
   const modelEl = document.getElementById("mq-model");
+  const serialEl = document.getElementById("mq-device-serial");
+  const receptionEl = document.getElementById("mq-device-reception");
+  const firstEl = document.getElementById("mq-client-first-name");
+  const lastEl = document.getElementById("mq-client-last-name");
+  const dniEl = document.getElementById("mq-client-dni");
+  const phoneEl = document.getElementById("mq-client-phone");
+  const waEl = document.getElementById("mq-client-whatsapp");
+  const emailEl = document.getElementById("mq-client-email");
+  const addrEl = document.getElementById("mq-client-address");
   const workEl = document.getElementById("mq-work");
   const diagEl = document.getElementById("mq-diagnosis");
+  const workPerfEl = document.getElementById("mq-work-perform");
   const priceEl = document.getElementById("mq-price");
   const currEl = document.getElementById("mq-currency");
   const warrEl = document.getElementById("mq-warranty");
   const timeEl = document.getElementById("mq-time");
   const notesEl = document.getElementById("mq-notes");
+  const privateNotesEl = document.getElementById("mq-private-notes");
   const accessEl = document.getElementById("mq-require-access");
 
   if (!modelEl) return;
   mqFormDraft = {
+    deviceCategory: catEl ? catEl.value : mqFormDraft.deviceCategory,
     deviceBrand: brandEl ? brandEl.value : mqFormDraft.deviceBrand,
     deviceModel: modelEl.value,
+    deviceSerialOrImei: serialEl ? serialEl.value : mqFormDraft.deviceSerialOrImei,
+    deviceReceptionState: receptionEl ? receptionEl.value : mqFormDraft.deviceReceptionState,
+    clientFirstName: firstEl ? firstEl.value : mqFormDraft.clientFirstName,
+    clientLastName: lastEl ? lastEl.value : mqFormDraft.clientLastName,
+    clientDni: dniEl ? dniEl.value : mqFormDraft.clientDni,
+    clientPhone: phoneEl ? phoneEl.value : mqFormDraft.clientPhone,
+    clientWhatsapp: waEl ? waEl.value : mqFormDraft.clientWhatsapp,
+    clientEmail: emailEl ? emailEl.value : mqFormDraft.clientEmail,
+    clientAddress: addrEl ? addrEl.value : mqFormDraft.clientAddress,
     repairTitle: workEl ? workEl.value : mqFormDraft.repairTitle,
     diagnosis: diagEl ? diagEl.value : mqFormDraft.diagnosis,
+    workToPerform: workPerfEl ? workPerfEl.value : mqFormDraft.workToPerform,
     estimatedPrice: priceEl ? priceEl.value : mqFormDraft.estimatedPrice,
     currency: currEl ? currEl.value : mqFormDraft.currency,
     warrantyText: warrEl ? warrEl.value : mqFormDraft.warrantyText,
     estimatedTime: timeEl ? timeEl.value : mqFormDraft.estimatedTime,
     notesForClient: notesEl ? notesEl.value : mqFormDraft.notesForClient,
+    privateNotes: privateNotesEl ? privateNotesEl.value : mqFormDraft.privateNotes,
     requireDeviceAccess: accessEl ? Boolean(accessEl.checked) : mqFormDraft.requireDeviceAccess,
   };
 }
 
 function renderPatternSvgMarkup(pattern) {
   if (!Array.isArray(pattern) || pattern.length === 0) return "";
-  // Indices 0..8 matching src/presupuestoPage.ts
   const coords = {
     0: [20, 20], 1: [54, 20], 2: [88, 20],
     3: [20, 54], 4: [54, 54], 5: [88, 54],
@@ -6593,19 +6887,35 @@ function renderPatternSvgMarkup(pattern) {
   `;
 }
 
-function startNewManualQuote() {
+function resetMqFormDraft() {
   mqFormDraft = {
+    deviceCategory: "celulares",
     deviceBrand: "",
     deviceModel: "",
+    deviceSerialOrImei: "",
+    deviceReceptionState: "",
+    clientFirstName: "",
+    clientLastName: "",
+    clientDni: "",
+    clientPhone: "",
+    clientWhatsapp: "",
+    clientEmail: "",
+    clientAddress: "",
     repairTitle: "",
     diagnosis: "",
+    workToPerform: "",
     estimatedPrice: "",
     currency: "ARS",
     warrantyText: "30 días de garantía",
     estimatedTime: "",
     notesForClient: "",
+    privateNotes: "",
     requireDeviceAccess: true,
   };
+}
+
+function startNewManualQuote() {
+  resetMqFormDraft();
   renderPresupuestosSection();
   const input = document.getElementById("mq-brand") || document.getElementById("mq-model");
   if (input) input.focus();
@@ -6616,61 +6926,88 @@ async function handleSaveManualQuote(e) {
   if (mqSubmitting) return;
   syncManualQuoteFormDraft();
 
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    showAlert("⚠️ Primero configurá tu Token de GitHub en ⚙️ Conexión para guardar presupuestos.");
+    openGithubModal();
+    return;
+  }
+
+  const deviceCategory = String(mqFormDraft.deviceCategory || "celulares").trim();
   const deviceBrand = String(mqFormDraft.deviceBrand || "").trim();
   const deviceModel = String(mqFormDraft.deviceModel || "").trim();
+  const deviceSerialOrImei = String(mqFormDraft.deviceSerialOrImei || "").trim();
+  const deviceReceptionState = String(mqFormDraft.deviceReceptionState || "").trim();
+  const clientFirstName = String(mqFormDraft.clientFirstName || "").trim();
+  const clientLastName = String(mqFormDraft.clientLastName || "").trim();
+  const clientName = [clientFirstName, clientLastName].filter(Boolean).join(" ");
+  const clientDni = String(mqFormDraft.clientDni || "").trim();
+  const clientPhone = String(mqFormDraft.clientPhone || "").trim();
+  const clientWhatsapp = String(mqFormDraft.clientWhatsapp || "").trim();
+  const clientEmail = String(mqFormDraft.clientEmail || "").trim();
+  const clientAddress = String(mqFormDraft.clientAddress || "").trim();
   const repairTitle = String(mqFormDraft.repairTitle || "").trim();
   const diagnosis = String(mqFormDraft.diagnosis || "").trim();
+  const workToPerform = String(mqFormDraft.workToPerform || "").trim();
   const rawPriceInput = String(mqFormDraft.estimatedPrice || "").trim();
-  const priceParsed = parseAdminPriceMeta(rawPriceInput);
-  const priceNum = priceParsed.valid ? priceParsed.num : Number(rawPriceInput.replace(/\$/g, "").replace(/\./g, "").replace(/,/g, "").trim());
   const currency = mqFormDraft.currency === "USD" ? "USD" : "ARS";
   const warrantyText = String(mqFormDraft.warrantyText || "").trim();
   const estimatedTime = String(mqFormDraft.estimatedTime || "").trim();
   const notesForClient = String(mqFormDraft.notesForClient || "").trim();
+  const privateNotes = String(mqFormDraft.privateNotes || "").trim();
   const requireDeviceAccess = Boolean(mqFormDraft.requireDeviceAccess);
-
-  if (!deviceModel || !repairTitle || Number.isNaN(priceNum) || priceNum <= 0) {
-    showAlert("⚠️ Completá modelo del celular, trabajo a realizar y un precio válido (ej: 35000 o 35.000).");
-    return;
-  }
 
   mqSubmitting = true;
   renderPresupuestosSection();
 
   try {
-    const fq = await getFirebaseQuotesModule();
-    const created = await fq.createManualQuote({
-      deviceBrand,
-      deviceModel,
-      repairTitle,
-      diagnosis,
-      estimatedPrice: priceNum,
-      currency,
-      warrantyText,
-      estimatedTime,
-      notesForClient,
-      requireDeviceAccess,
-    });
+    const gq = await getGithubQuotesModule();
+    const priceNum = parseQuotePriceValue(rawPriceInput, gq);
 
+    if (!deviceModel || !repairTitle || Number.isNaN(priceNum) || priceNum <= 0) {
+      showAlert("⚠️ Completá modelo del equipo, reparación solicitada y un precio válido (ej: 95000 o 95.000).");
+      return;
+    }
+
+    const created = await gq.createManualQuote(
+      {
+        deviceCategory,
+        deviceBrand,
+        deviceModel,
+        deviceSerialOrImei,
+        deviceReceptionState,
+        clientFirstName,
+        clientLastName,
+        clientName,
+        clientDni,
+        clientPhone,
+        clientWhatsapp,
+        clientEmail,
+        clientAddress,
+        repairTitle,
+        diagnosis,
+        workToPerform,
+        estimatedPrice: priceNum,
+        currency,
+        warrantyText,
+        estimatedTime,
+        notesForClient,
+        privateNotes,
+        requireDeviceAccess,
+      },
+      cfg
+    );
+
+    syncLocalQuoteCache(created);
+    mqListLoadedOnce = true;
     lastGeneratedQuoteId = created.id;
     lastGeneratedQuoteObj = created;
     expandedManualQuotes.add(String(created.id));
-    mqFormDraft = {
-      deviceBrand: "",
-      deviceModel: "",
-      repairTitle: "",
-      diagnosis: "",
-      estimatedPrice: "",
-      currency: "ARS",
-      warrantyText: "30 días de garantía",
-      estimatedTime: "",
-      notesForClient: "",
-      requireDeviceAccess: true,
-    };
-    showAlert(`✓ Presupuesto ${created.quoteNumber} creado. Copiá el link o envialo por WhatsApp.`);
+    resetMqFormDraft();
+    showAlert(`✓ Presupuesto ${created.quoteNumber} guardado en GitHub. Copiá el link o envialo por WhatsApp.`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudo guardar el presupuesto.";
-    showAlert(`⚠️ ${msg.startsWith("{") ? "Error al guardar el presupuesto." : msg}`);
+    showAlert(`⚠️ ${msg}`);
   } finally {
     mqSubmitting = false;
     renderPresupuestosSection();
@@ -6690,6 +7027,17 @@ function copyManualQuoteLink(id) {
   }
 }
 
+function copyQuotePinById(id) {
+  const subEntry = quoteSubmissionsCache.get(String(id));
+  const code = subEntry && subEntry.data && subEntry.data.unlockCode ? String(subEntry.data.unlockCode) : "";
+  if (!code) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(code).then(() => {
+      showAlert("✓ Clave / PIN copiado al portapapeles.");
+    }).catch(() => {});
+  }
+}
+
 function copyQuotePin(val) {
   if (!val) return;
   if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -6699,14 +7047,27 @@ function copyQuotePin(val) {
   }
 }
 
-async function handleManualQuoteStatusChange(id, newStatus) {
+async function handleManualQuoteStatusChange(id, newStatus, optionalNote = "") {
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión para actualizar el estado.");
+    return;
+  }
   try {
-    const fq = await getFirebaseQuotesModule();
-    await fq.updateManualQuoteStatus(id, newStatus);
+    const gq = await getGithubQuotesModule();
+    const updated = await gq.updateManualQuoteStatus(id, newStatus, optionalNote, cfg);
+    syncLocalQuoteCache(updated);
     const info = getManualQuoteStatusInfo(newStatus);
+    if (activeAdminSection === "presupuestos") {
+      updateManualQuotesListDomOnly();
+    }
+    if (activeDossierQuoteId === String(id)) {
+      renderQuoteDossierModalBody();
+    }
     showAlert(`✓ Estado de reparación actualizado a "${info.label}".`);
   } catch (err) {
-    showAlert("⚠️ No se pudo actualizar el estado del presupuesto.");
+    const msg = err instanceof Error ? err.message : "No se pudo actualizar el estado del presupuesto.";
+    showAlert(`⚠️ ${msg}`);
   }
 }
 
@@ -6722,17 +7083,31 @@ function cancelDeleteManualQuote(id) {
 
 async function confirmDeleteManualQuote(id) {
   pendingDeleteQuoteIds.delete(String(id));
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión para eliminar presupuestos.");
+    return;
+  }
   try {
-    const fq = await getFirebaseQuotesModule();
-    await fq.deleteManualQuote(id);
+    const gq = await getGithubQuotesModule();
+    await gq.deleteManualQuote(id, cfg);
+    manualQuotesList = manualQuotesList.filter((item) => String(item.id) !== String(id));
     if (lastGeneratedQuoteId === id) {
       lastGeneratedQuoteId = null;
       lastGeneratedQuoteObj = null;
     }
+    if (activeDossierQuoteId === id) {
+      closeQuoteDossierModal();
+    }
     quoteSubmissionsCache.delete(String(id));
-    showAlert("✓ Presupuesto eliminado.");
+    quoteInternalCache.delete(String(id));
+    if (activeAdminSection === "presupuestos") {
+      updateManualQuotesListDomOnly();
+    }
+    showAlert("✓ Presupuesto eliminado de GitHub. Su enlace dejó de estar disponible.");
   } catch (err) {
-    showAlert("⚠️ No se pudo eliminar el presupuesto.");
+    const msg = err instanceof Error ? err.message : "No se pudo eliminar el presupuesto.";
+    showAlert(`⚠️ ${msg}`);
   }
 }
 
@@ -6745,6 +7120,7 @@ function toggleManualQuoteAccordion(id, cardEl) {
     expandedManualQuotes.add(key);
     if (cardEl) cardEl.classList.remove("is-collapsed");
     loadQuoteSubmissionIfNeeded(key);
+    loadQuoteInternalIfNeeded(key);
   }
 }
 
@@ -6753,6 +7129,9 @@ function toggleQuotePinReveal(id) {
   if (revealedQuotePins.has(key)) revealedQuotePins.delete(key);
   else revealedQuotePins.add(key);
   updateManualQuotesListDomOnly();
+  if (activeDossierQuoteId === key && activeDossierTab === "resumen") {
+    renderQuoteDossierModalBody();
+  }
 }
 
 function setManualQuoteStatusFilter(status) {
@@ -6765,13 +7144,100 @@ function handleManualQuoteSearch(val) {
   updateManualQuotesListDomOnly();
 }
 
+function buildStatusOptionsMarkup(selectedStatus) {
+  const list = getMqStatusList();
+  let opts = list
+    .map((st) => {
+      const sel = selectedStatus === st.key || (selectedStatus === "en_revision" && st.key === "en_diagnostico");
+      return `<option value="${escapeHtml(st.key)}" ${sel ? "selected" : ""}>${st.icon} ${escapeHtml(st.label)}</option>`;
+    })
+    .join("");
+  if (selectedStatus === "rechazado") {
+    opts += `<option value="rechazado" selected>✕ Presupuesto rechazado</option>`;
+  }
+  return opts;
+}
+
+function renderClientUnlockDetailsMarkup(id, sub, fallbackNote = "") {
+  if (!sub) {
+    return `<p style="font-size:12.5px; color:#64748b; margin:0;">${escapeHtml(fallbackNote || "El cliente aún no envió sus datos digitales desde el enlace.")}</p>`;
+  }
+
+  const pinRevealed = revealedQuotePins.has(String(id));
+  let lockDetailHtml = `<span style="font-size:12.5px; color:#475569;">Sin clave / equipo desbloqueado</span>`;
+
+  if (sub.unlockMethod === "pattern" && Array.isArray(sub.unlockPattern) && sub.unlockPattern.length > 0) {
+    const humanSeq = sub.unlockPattern.map((n) => Number(n) + 1).join(" → ");
+    lockDetailHtml = `
+      <div>
+        <div style="font-size:12.5px; font-weight:800; color:#0f172a; font-variant-numeric:tabular-nums;">Patrón dibujado: ${escapeHtml(humanSeq)}</div>
+        <div class="mq-pattern-preview-wrap">
+          ${renderPatternSvgMarkup(sub.unlockPattern)}
+          <span style="font-size:11.5px; color:#64748b; line-height:1.4;">Punto verde = inicio.<br>Seguí el orden de los números del 1 en adelante.</span>
+        </div>
+      </div>
+    `;
+  } else if ((sub.unlockMethod === "pin" || sub.unlockMethod === "password") && sub.unlockCode) {
+    const safeCode = escapeHtml(sub.unlockCode);
+    const masked = "•".repeat(Math.min(Math.max(String(sub.unlockCode).length, 4), 10));
+    lockDetailHtml = `
+      <div class="mq-pin-code-box">
+        <span style="font-size:11.5px; font-weight:700; color:#475569;">${sub.unlockMethod === "pin" ? "PIN:" : "Clave:"}</span>
+        <span class="mq-pin-value">${pinRevealed ? safeCode : masked}</span>
+        <button type="button" class="btn btn-xs btn-outline" onclick="toggleQuotePinReveal('${escapeHtml(id)}')">${pinRevealed ? "Ocultar" : "Ver"}</button>
+        <button type="button" class="btn btn-xs btn-secondary" onclick="copyQuotePinById('${escapeHtml(id)}')">📋 Copiar</button>
+      </div>
+    `;
+  }
+
+  const submittedAtStr = formatQuoteDateTime(sub.submittedAt);
+  return `
+    ${sub.deviceColorOrImei ? `<div class="mq-kv"><span>Color / Serie / Detalle</span><strong>${escapeHtml(sub.deviceColorOrImei)}</strong></div>` : ""}
+    ${sub.customerNotes ? `<div class="mq-kv"><span>Obs. del cliente</span><strong>${escapeHtml(sub.customerNotes)}</strong></div>` : ""}
+    ${submittedAtStr ? `<div class="mq-kv"><span>Aceptado digitalmente</span><strong>${escapeHtml(submittedAtStr)}</strong></div>` : ""}
+    <div class="mq-unlock-box">
+      <div style="font-size:11.5px; font-weight:700; color:#475569; margin-bottom:4px;">Desbloqueo del dispositivo:</div>
+      ${lockDetailHtml}
+      ${sub.unlockNotes ? `<div style="font-size:11.5px; color:#475569; margin-top:4px;">Nota desbloqueo: ${escapeHtml(sub.unlockNotes)}</div>` : ""}
+    </div>
+  `;
+}
+
 function buildQuotesListMarkup() {
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    return {
+      count: 0,
+      html: `<div class="empty-state" style="padding: 28px 18px; margin: 10px 0; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:12px;">
+        <h3>Configurá tu Token de GitHub para ver y guardar presupuestos</h3>
+        <p style="margin-bottom:14px;">Los presupuestos se guardan como archivos individuales dentro de la carpeta <code>presupuestos/</code> del repositorio configurado.</p>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openGithubModal()">⚙️ Configurar conexión GitHub</button>
+      </div>`,
+    };
+  }
+
+  if (mqLoadingList && manualQuotesList.length === 0) {
+    return {
+      count: 0,
+      html: `<div class="empty-state" style="padding: 28px 16px; margin: 10px 0;">
+        <h3>Cargando presupuestos desde GitHub...</h3>
+        <p>Consultando la carpeta <code>presupuestos/</code> del repositorio.</p>
+      </div>`,
+    };
+  }
+
   const filtered = manualQuotesList.filter((q) => {
-    if (manualQuoteStatusFilter !== "todos" && q.status !== manualQuoteStatusFilter) return false;
+    if (manualQuoteStatusFilter !== "todos") {
+      if (manualQuoteStatusFilter === "en_diagnostico") {
+        if (q.status !== "en_diagnostico" && q.status !== "en_revision") return false;
+      } else if (q.status !== manualQuoteStatusFilter) {
+        return false;
+      }
+    }
     if (!manualQuoteSearchTerm) return true;
-    const subEntry = quoteSubmissionsCache.get(String(q.id));
-    const sub = subEntry && subEntry.data ? subEntry.data : null;
-    const hay = `${q.quoteNumber || ""} ${q.deviceBrand || ""} ${q.deviceModel || ""} ${q.repairTitle || ""} ${sub?.customerName || ""} ${sub?.customerPhone || ""}`.toLowerCase();
+    const cat = getMqCategoryMeta(q.deviceCategory);
+    const info = getEffectiveClientInfo(q);
+    const hay = `${q.quoteNumber || ""} ${q.id || ""} ${cat.label} ${q.deviceBrand || ""} ${q.deviceModel || ""} ${q.deviceSerialOrImei || ""} ${q.repairTitle || ""} ${info.name} ${info.phone} ${info.whatsapp} ${info.dni} ${info.email}`.toLowerCase();
     return hay.includes(manualQuoteSearchTerm);
   });
 
@@ -6789,69 +7255,34 @@ function buildQuotesListMarkup() {
     const id = String(q.id);
     const isExpanded = expandedManualQuotes.has(id);
     const st = getManualQuoteStatusInfo(q.status);
+    const cat = getMqCategoryMeta(q.deviceCategory);
     const fullModel = [q.deviceBrand, q.deviceModel].filter(Boolean).join(" ");
-    const dateStr = formatFirestoreDate(q.createdAt);
+    const dateStr = formatQuoteDate(q.createdAt);
     const qLink = buildManualQuotePreviewUrl(id);
     const qWa = getQuoteWhatsAppHref(q);
-    const pinRevealed = revealedQuotePins.has(id);
     const isConfirmingDelete = pendingDeleteQuoteIds.has(id);
+    const info = getEffectiveClientInfo(q);
+    const replyWa = getClientReplyWhatsAppHref(info, q);
 
-    const subEntry = quoteSubmissionsCache.get(id);
-    const sub = subEntry && subEntry.data ? subEntry.data : null;
-    const subLoading = Boolean(subEntry && subEntry.loading);
-
-    let clientBlockHtml = `<p style="font-size:12.5px; color:#64748b; margin:0;">El cliente aún no aceptó el presupuesto ni cargó sus datos.</p>`;
-    if (subLoading && !sub) {
-      clientBlockHtml = `<p style="font-size:12.5px; color:#64748b; margin:0;">Cargando datos del cliente...</p>`;
-    } else if (sub) {
-      let lockDetailHtml = `<span style="font-size:12.5px; color:#475569;">Sin clave / equipo desbloqueado</span>`;
-      if (sub.unlockMethod === "pattern" && Array.isArray(sub.unlockPattern) && sub.unlockPattern.length > 0) {
-        const humanSeq = sub.unlockPattern.map((n) => Number(n) + 1).join(" → ");
-        lockDetailHtml = `
-          <div>
-            <div style="font-size:12.5px; font-weight:800; color:#0f172a; font-variant-numeric:tabular-nums;">Patrón dibujado: ${escapeHtml(humanSeq)}</div>
-            <div class="mq-pattern-preview-wrap">
-              ${renderPatternSvgMarkup(sub.unlockPattern)}
-              <span style="font-size:11.5px; color:#64748b; line-height:1.4;">Punto verde = inicio.<br>Seguí el orden de los números del 1 en adelante.</span>
-            </div>
-          </div>
-        `;
-      } else if ((sub.unlockMethod === "pin" || sub.unlockMethod === "password") && sub.unlockCode) {
-        const safeCode = escapeHtml(sub.unlockCode);
-        const masked = "•".repeat(Math.min(Math.max(String(sub.unlockCode).length, 4), 10));
-        lockDetailHtml = `
-          <div class="mq-pin-code-box">
-            <span style="font-size:11.5px; font-weight:700; color:#475569;">${sub.unlockMethod === "pin" ? "PIN:" : "Clave:"}</span>
-            <span class="mq-pin-value">${pinRevealed ? safeCode : masked}</span>
-            <button type="button" class="btn btn-xs btn-outline" onclick="toggleQuotePinReveal('${escapeHtml(id)}')">${pinRevealed ? "Ocultar" : "Ver"}</button>
-            <button type="button" class="btn btn-xs btn-secondary" onclick="copyQuotePin('${safeCode}')">📋 Copiar</button>
-          </div>
-        `;
+    const clientBlockHtml = `
+      <div class="mq-kv"><span>Cliente</span><strong>${escapeHtml(info.name || "-")}</strong></div>
+      <div class="mq-kv">
+        <span>Teléfono / WhatsApp</span>
+        <strong>
+          ${replyWa
+            ? `<a href="${escapeHtml(replyWa)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1; text-decoration:underline;">${escapeHtml(info.phone || info.whatsapp)}</a>`
+            : escapeHtml(info.phone || info.whatsapp || "-")}
+        </strong>
+      </div>
+      ${info.dni ? `<div class="mq-kv"><span>DNI</span><strong>${escapeHtml(info.dni)}</strong></div>` : ""}
+      ${info.email ? `<div class="mq-kv"><span>Correo</span><strong>${escapeHtml(info.email)}</strong></div>` : ""}
+      ${info.address ? `<div class="mq-kv"><span>Dirección</span><strong>${escapeHtml(info.address)}</strong></div>` : ""}
+      ${
+        q.status === "rechazado"
+          ? `<div class="mq-rejection-box"><strong>Presupuesto rechazado por el cliente</strong>${q.rejectionReason ? `<div style="margin-top:3px;">Motivo: ${escapeHtml(q.rejectionReason)}</div>` : ""}</div>`
+          : renderClientUnlockDetailsMarkup(id, info.sub, "El cliente aún no completó la aceptación digital.")
       }
-
-      const replyWa = getClientReplyWhatsAppHref(sub, q);
-      const submittedAtStr = formatFirestoreDateTime(sub.submittedAt);
-
-      clientBlockHtml = `
-        <div class="mq-kv"><span>Cliente</span><strong>${escapeHtml(sub.customerName || "-")}</strong></div>
-        <div class="mq-kv">
-          <span>Teléfono</span>
-          <strong>
-            ${replyWa
-              ? `<a href="${escapeHtml(replyWa)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1; text-decoration:underline;">${escapeHtml(sub.customerPhone)}</a>`
-              : escapeHtml(sub.customerPhone || "-")}
-          </strong>
-        </div>
-        ${sub.customerDni ? `<div class="mq-kv"><span>DNI</span><strong>${escapeHtml(sub.customerDni)}</strong></div>` : ""}
-        ${sub.deviceColorOrImei ? `<div class="mq-kv"><span>Color / Detalle</span><strong>${escapeHtml(sub.deviceColorOrImei)}</strong></div>` : ""}
-        ${sub.customerNotes ? `<div class="mq-kv"><span>Notas</span><strong>${escapeHtml(sub.customerNotes)}</strong></div>` : ""}
-        ${submittedAtStr ? `<div class="mq-kv"><span>Confirmado</span><strong>${escapeHtml(submittedAtStr)}</strong></div>` : ""}
-        <div class="mq-unlock-box">
-          <div style="font-size:11.5px; font-weight:700; color:#475569; margin-bottom:4px;">Desbloqueo del equipo:</div>
-          ${lockDetailHtml}
-        </div>
-      `;
-    }
+    `;
 
     return `
       <div class="model-card model-accordion ${isExpanded ? "" : "is-collapsed"}" data-mq-id="${escapeHtml(id)}">
@@ -6860,16 +7291,19 @@ function buildQuotesListMarkup() {
             <div class="model-title">
               <span class="model-accordion-chevron" aria-hidden="true">▸</span>
               <span>${escapeHtml(q.quoteNumber || id)} · ${escapeHtml(fullModel)}</span>
+              <span class="mq-category-badge">${cat.icon} ${escapeHtml(cat.label)}</span>
             </div>
             <div class="mq-card-header-meta">
               <span class="mq-status-text ${st.cls}">${st.icon} ${escapeHtml(st.label)}</span>
               <span aria-hidden="true">·</span>
               <strong>${escapeHtml(formatQuotePrice(q.estimatedPrice, q.currency))}</strong>
-              ${sub && sub.customerName ? `<span aria-hidden="true">·</span><span>${escapeHtml(sub.customerName)}</span>` : ""}
+              ${info.name ? `<span aria-hidden="true">·</span><span>${escapeHtml(info.name)}</span>` : ""}
               ${dateStr ? `<span aria-hidden="true">·</span><span>${escapeHtml(dateStr)}</span>` : ""}
             </div>
           </div>
           <div class="model-actions" onclick="event.stopPropagation()">
+            <button type="button" class="btn btn-xs btn-primary" onclick="openQuoteDossierModal('${escapeHtml(id)}')">📂 Ficha</button>
+            <button type="button" class="btn btn-xs btn-secondary" onclick="openEditManualQuoteModal('${escapeHtml(id)}')">✏️ Editar</button>
             <button type="button" class="btn btn-xs btn-outline" onclick="copyManualQuoteLink('${escapeHtml(id)}')">📋 Link</button>
             <a href="${escapeHtml(qWa)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-success" style="text-decoration:none;">💬 WhatsApp</a>
           </div>
@@ -6879,37 +7313,37 @@ function buildQuotesListMarkup() {
           <div class="mq-detail-grid">
             <div class="mq-detail-block">
               <h4>Detalle técnico presupuestado</h4>
+              <div class="mq-kv"><span>Dispositivo</span><strong>${cat.icon} ${escapeHtml(cat.label)}</strong></div>
               <div class="mq-kv"><span>Equipo</span><strong>${escapeHtml(fullModel)}</strong></div>
-              <div class="mq-kv"><span>Trabajo</span><strong>${escapeHtml(q.repairTitle)}</strong></div>
+              ${q.deviceSerialOrImei ? `<div class="mq-kv"><span>Serie / IMEI</span><strong>${escapeHtml(q.deviceSerialOrImei)}</strong></div>` : ""}
+              ${q.deviceReceptionState ? `<div class="mq-kv"><span>Recepción</span><strong>${escapeHtml(q.deviceReceptionState)}</strong></div>` : ""}
+              <div class="mq-kv"><span>Reparación</span><strong>${escapeHtml(q.repairTitle)}</strong></div>
               ${q.diagnosis ? `<div class="mq-kv"><span>Diagnóstico</span><strong>${escapeHtml(q.diagnosis)}</strong></div>` : ""}
+              ${q.workToPerform ? `<div class="mq-kv"><span>Trabajo a realizar</span><strong>${escapeHtml(q.workToPerform)}</strong></div>` : ""}
               <div class="mq-kv"><span>Precio</span><strong>${escapeHtml(formatQuotePrice(q.estimatedPrice, q.currency))}</strong></div>
               ${q.warrantyText ? `<div class="mq-kv"><span>Garantía</span><strong>${escapeHtml(q.warrantyText)}</strong></div>` : ""}
               ${q.estimatedTime ? `<div class="mq-kv"><span>Demora</span><strong>${escapeHtml(q.estimatedTime)}</strong></div>` : ""}
-              ${q.notesForClient ? `<div class="mq-kv"><span>Obs. taller</span><strong>${escapeHtml(q.notesForClient)}</strong></div>` : ""}
-              <div class="mq-kv"><span>Pide clave/patrón</span><strong>${q.requireDeviceAccess !== false ? "Sí" : "No"}</strong></div>
+              ${q.notesForClient ? `<div class="mq-kv"><span>Obs. cliente</span><strong>${escapeHtml(q.notesForClient)}</strong></div>` : ""}
+              <div class="mq-kv"><span>Desbloqueo opcional</span><strong>${q.requireDeviceAccess !== false ? "Habilitado" : "No requerido"}</strong></div>
             </div>
 
             <div class="mq-detail-block">
-              <h4>Datos del cliente y clave/patrón</h4>
+              <h4>Cliente y acceso al equipo</h4>
               ${clientBlockHtml}
             </div>
           </div>
 
           <div class="mq-card-footer-actions">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <label style="font-size:12px; font-weight:700; color:#475569;">Paso de reparación:</label>
+              <label style="font-size:12px; font-weight:700; color:#475569;">Estado actual:</label>
               <select style="width:auto; padding:6px 12px; font-size:13px; font-weight:700; border-radius:8px; border:1.5px solid #cbd5e1;" onchange="handleManualQuoteStatusChange('${escapeHtml(id)}', this.value)">
-                <option value="pendiente" ${q.status === "pendiente" ? "selected" : ""}>⏳ 1. Pendiente de confirmación</option>
-                <option value="aceptado" ${q.status === "aceptado" ? "selected" : ""}>✓ 2. Aceptado por cliente</option>
-                <option value="en_revision" ${q.status === "en_revision" ? "selected" : ""}>🔍 3. En revisión y diagnóstico</option>
-                <option value="en_reparacion" ${q.status === "en_reparacion" ? "selected" : ""}>🔧 4. En proceso de reparación</option>
-                <option value="listo" ${q.status === "listo" ? "selected" : ""}>✅ 5. Listo para retirar</option>
-                <option value="entregado" ${q.status === "entregado" ? "selected" : ""}>📦 6. Entregado / Finalizado</option>
-                <option value="cancelado" ${q.status === "cancelado" ? "selected" : ""}>✕ Cancelado</option>
+                ${buildStatusOptionsMarkup(q.status)}
               </select>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <a href="${escapeHtml(qLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-secondary" style="text-decoration:none;">👁️ Ver como cliente</a>
+              <button type="button" class="btn btn-xs btn-primary" onclick="openQuoteDossierModal('${escapeHtml(id)}')">📂 Inspección y Notas</button>
+              <button type="button" class="btn btn-xs btn-secondary" onclick="openEditManualQuoteModal('${escapeHtml(id)}')">✏️ Editar</button>
+              <a href="${escapeHtml(qLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline" style="text-decoration:none;">👁️ Ver como cliente</a>
               ${isConfirmingDelete
                 ? `<span style="font-size:12px; font-weight:700; color:#dc2626;">¿Eliminar?</span>
                    <button type="button" class="btn btn-xs btn-danger" onclick="confirmDeleteManualQuote('${escapeHtml(id)}')">Sí, borrar</button>
@@ -6925,6 +7359,26 @@ function buildQuotesListMarkup() {
   return { count: filtered.length, html: cardsHtml };
 }
 
+function updateSummaryCountersDomOnly() {
+  const countersEl = document.getElementById("mq-summary-counters");
+  if (!countersEl) return;
+  const totalCount = manualQuotesList.length;
+  const pendingCount = manualQuotesList.filter((q) => q.status === "pendiente").length;
+  const inProgressCount = manualQuotesList.filter((q) =>
+    ["aceptado", "equipo_recibido", "en_diagnostico", "en_revision", "esperando_autorizacion", "esperando_repuesto", "en_reparacion", "en_pruebas"].includes(q.status)
+  ).length;
+  const readyCount = manualQuotesList.filter((q) => q.status === "reparacion_finalizada" || q.status === "listo").length;
+  const deliveredCount = manualQuotesList.filter((q) => q.status === "entregado").length;
+
+  countersEl.innerHTML = `
+    <span style="background: #f1f5f9; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #334155;">Total: ${totalCount}</span>
+    <span style="background: #fffbeb; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #b45309;">⏳ Pendientes: ${pendingCount}</span>
+    <span style="background: #f0f9ff; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #0284c7;">🔧 En taller: ${inProgressCount}</span>
+    <span style="background: #f0fdf4; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #16a34a;">✅ Listos: ${readyCount}</span>
+    <span style="background: #f8fafc; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #475569;">🤝 Entregados: ${deliveredCount}</span>
+  `;
+}
+
 function updateManualQuotesListDomOnly() {
   const countEl = document.getElementById("mq-list-count-title");
   const listEl = document.getElementById("mq-quotes-list");
@@ -6934,6 +7388,7 @@ function updateManualQuotesListDomOnly() {
     return;
   }
 
+  updateSummaryCountersDomOnly();
   const { count, html } = buildQuotesListMarkup();
   if (countEl) countEl.textContent = `Presupuestos (${count})`;
   listEl.innerHTML = html;
@@ -6947,10 +7402,863 @@ function updateManualQuotesListDomOnly() {
   }
 }
 
+// ========================================================
+// MODAL EDITAR PRESUPUESTO
+// ========================================================
+function splitLegacyAdminName(q) {
+  if (q.clientFirstName || q.clientLastName) {
+    return { first: q.clientFirstName || "", last: q.clientLastName || "" };
+  }
+  const parts = String(q.clientName || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return { first: parts[0] || "", last: "" };
+  return { first: parts[0], last: parts.slice(1).join(" ") };
+}
+
+async function openEditManualQuoteModal(id) {
+  const q = manualQuotesList.find((item) => String(item.id) === String(id));
+  if (!q) return;
+  editingManualQuoteId = String(id);
+
+  const modal = document.getElementById("modal-quote-edit");
+  if (!modal) return;
+
+  const cat = getMqCategoryMeta(q.deviceCategory);
+  const splitName = splitLegacyAdminName(q);
+  document.getElementById("eq-id").value = String(q.id);
+  document.getElementById("eq-modal-title").textContent = `✏️ Editar ${q.quoteNumber || q.id}`;
+  document.getElementById("eq-modal-subtitle").textContent = `${cat.icon} ${[q.deviceBrand, q.deviceModel].filter(Boolean).join(" ")}`;
+  document.getElementById("eq-category").value = cat.key;
+  document.getElementById("eq-brand").value = q.deviceBrand || "";
+  document.getElementById("eq-model").value = q.deviceModel || "";
+  if (document.getElementById("eq-serial")) document.getElementById("eq-serial").value = q.deviceSerialOrImei || "";
+  if (document.getElementById("eq-reception")) document.getElementById("eq-reception").value = q.deviceReceptionState || "";
+  if (document.getElementById("eq-client-first-name")) document.getElementById("eq-client-first-name").value = splitName.first;
+  if (document.getElementById("eq-client-last-name")) document.getElementById("eq-client-last-name").value = splitName.last;
+  document.getElementById("eq-client-dni").value = q.clientDni || "";
+  document.getElementById("eq-client-phone").value = q.clientPhone || "";
+  document.getElementById("eq-client-whatsapp").value = q.clientWhatsapp || "";
+  if (document.getElementById("eq-client-email")) document.getElementById("eq-client-email").value = q.clientEmail || "";
+  if (document.getElementById("eq-client-address")) document.getElementById("eq-client-address").value = q.clientAddress || "";
+  document.getElementById("eq-work").value = q.repairTitle || "";
+  document.getElementById("eq-price").value = q.estimatedPrice !== undefined ? String(q.estimatedPrice) : "";
+  document.getElementById("eq-currency").value = q.currency === "USD" ? "USD" : "ARS";
+  document.getElementById("eq-warranty").value = q.warrantyText || "";
+  document.getElementById("eq-time").value = q.estimatedTime || "";
+  document.getElementById("eq-diagnosis").value = q.diagnosis || "";
+  if (document.getElementById("eq-work-perform")) document.getElementById("eq-work-perform").value = q.workToPerform || "";
+  document.getElementById("eq-notes-public").value = q.notesForClient || "";
+  document.getElementById("eq-require-access").checked = q.requireDeviceAccess !== false;
+
+  const cachedInternal = quoteInternalCache.get(String(id));
+  document.getElementById("eq-notes-private").value =
+    (cachedInternal && cachedInternal.data && cachedInternal.data.privateNotes) || q.privateNotes || "";
+
+  modal.style.display = "flex";
+
+  try {
+    const internalData = await loadQuoteInternalIfNeeded(id, true);
+    if (editingManualQuoteId === String(id) && internalData && typeof internalData.privateNotes === "string") {
+      const privEl = document.getElementById("eq-notes-private");
+      if (privEl && !privEl.value) {
+        privEl.value = internalData.privateNotes;
+      }
+    }
+  } catch (e) {}
+}
+
+function closeEditManualQuoteModal() {
+  editingManualQuoteId = null;
+  const modal = document.getElementById("modal-quote-edit");
+  if (modal) modal.style.display = "none";
+}
+
+async function handleUpdateManualQuote(e) {
+  if (e) e.preventDefault();
+  const id = String(document.getElementById("eq-id")?.value || "").trim();
+  if (!id) return;
+
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión para guardar cambios.");
+    return;
+  }
+
+  const submitBtn = document.getElementById("eq-submit-btn");
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Guardando...";
+  }
+
+  try {
+    const gq = await getGithubQuotesModule();
+    const rawPrice = document.getElementById("eq-price")?.value || "";
+    const priceNum = parseQuotePriceValue(rawPrice, gq);
+    const deviceModel = String(document.getElementById("eq-model")?.value || "").trim();
+    const repairTitle = String(document.getElementById("eq-work")?.value || "").trim();
+
+    if (!deviceModel || !repairTitle || Number.isNaN(priceNum) || priceNum <= 0) {
+      showAlert("⚠️ Completá modelo, reparación solicitada y un precio numérico válido.");
+      return;
+    }
+
+    const firstName = String(document.getElementById("eq-client-first-name")?.value || "").trim();
+    const lastName = String(document.getElementById("eq-client-last-name")?.value || "").trim();
+    const privateNotes = String(document.getElementById("eq-notes-private")?.value || "").trim();
+
+    const updated = await gq.updateManualQuote(
+      id,
+      {
+        deviceCategory: document.getElementById("eq-category")?.value || "celulares",
+        deviceBrand: document.getElementById("eq-brand")?.value || "",
+        deviceModel,
+        deviceSerialOrImei: document.getElementById("eq-serial")?.value || "",
+        deviceReceptionState: document.getElementById("eq-reception")?.value || "",
+        clientFirstName: firstName,
+        clientLastName: lastName,
+        clientName: [firstName, lastName].filter(Boolean).join(" "),
+        clientDni: document.getElementById("eq-client-dni")?.value || "",
+        clientPhone: document.getElementById("eq-client-phone")?.value || "",
+        clientWhatsapp: document.getElementById("eq-client-whatsapp")?.value || "",
+        clientEmail: document.getElementById("eq-client-email")?.value || "",
+        clientAddress: document.getElementById("eq-client-address")?.value || "",
+        repairTitle,
+        diagnosis: document.getElementById("eq-diagnosis")?.value || "",
+        workToPerform: document.getElementById("eq-work-perform")?.value || "",
+        estimatedPrice: priceNum,
+        currency: document.getElementById("eq-currency")?.value === "USD" ? "USD" : "ARS",
+        warrantyText: document.getElementById("eq-warranty")?.value || "",
+        estimatedTime: document.getElementById("eq-time")?.value || "",
+        notesForClient: document.getElementById("eq-notes-public")?.value || "",
+        privateNotes,
+        requireDeviceAccess: Boolean(document.getElementById("eq-require-access")?.checked),
+      },
+      cfg
+    );
+
+    syncLocalQuoteCache(updated);
+    closeEditManualQuoteModal();
+    if (activeAdminSection === "presupuestos") {
+      updateManualQuotesListDomOnly();
+    }
+    if (activeDossierQuoteId === id) {
+      renderQuoteDossierModalBody();
+    }
+    showAlert("✓ Presupuesto actualizado en GitHub correctamente.");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "No se pudo actualizar el presupuesto.";
+    showAlert(`⚠️ ${msg}`);
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "💾 Guardar cambios";
+    }
+  }
+}
+
+// ========================================================
+// MODAL FICHA COMPLETA, INSPECCIÓN (INGRESO/ENTREGA) Y NOTAS
+// ========================================================
+function extractInspectionItemsMap(sheet) {
+  const map = new Map();
+  const notesMap = new Map();
+  if (!sheet) return { map, notesMap };
+  if (sheet.items && !Array.isArray(sheet.items) && typeof sheet.items === "object") {
+    Object.entries(sheet.items).forEach(([name, state]) => {
+      const cleanName = String(name || "").trim();
+      if (cleanName && state) map.set(cleanName, String(state));
+    });
+  } else if (Array.isArray(sheet.items)) {
+    sheet.items.forEach((it) => {
+      if (it && (it.label || it.key)) {
+        const name = String(it.label || it.key).trim();
+        if (name) {
+          if (it.state) map.set(name, String(it.state));
+          if (it.note) notesMap.set(name, String(it.note));
+        }
+      }
+    });
+  }
+  if (sheet.itemNotes && typeof sheet.itemNotes === "object") {
+    Object.entries(sheet.itemNotes).forEach(([name, note]) => {
+      const cleanName = String(name || "").trim();
+      if (cleanName && note) notesMap.set(cleanName, String(note));
+    });
+  }
+  return { map, notesMap };
+}
+
+function buildInspectionDraftForQuote(q, internalData, mode) {
+  const gq = githubQuotesMod || window.NissaGithubQuotes;
+  const cat = getMqCategoryMeta(q.deviceCategory);
+  const rawPresets = (gq && gq.INSPECTION_PRESETS && gq.INSPECTION_PRESETS[cat.key]) || [];
+  const presets = rawPresets.map((p) => (typeof p === "string" ? p : (p && (p.label || p.key)) || "")).filter(Boolean);
+  const savedSheet = mode === "entry" ? (internalData && internalData.inspectionEntry) : (internalData && internalData.inspectionDelivery);
+  const { map: stateMap, notesMap } = extractInspectionItemsMap(savedSheet);
+
+  const customComponents = Array.isArray(internalData && internalData.customComponents)
+    ? internalData.customComponents.map((c) => (typeof c === "string" ? c : (c && (c.label || c.key)) || "")).filter(Boolean)
+    : [];
+  const hiddenDefaults = new Set(
+    Array.isArray(internalData && internalData.hiddenDefaultComponents)
+      ? internalData.hiddenDefaultComponents.map((c) => String(c || "").trim()).filter(Boolean)
+      : []
+  );
+
+  const mergedItems = [];
+  const seenNames = new Set();
+
+  presets.forEach((name) => {
+    if (hiddenDefaults.has(name) || seenNames.has(name)) return;
+    mergedItems.push({
+      name,
+      state: stateMap.get(name) || "no_probado",
+      note: notesMap.get(name) || "",
+      isCustom: false,
+    });
+    seenNames.add(name);
+  });
+
+  customComponents.forEach((name) => {
+    if (!name || seenNames.has(name)) return;
+    mergedItems.push({
+      name,
+      state: stateMap.get(name) || "no_probado",
+      note: notesMap.get(name) || "",
+      isCustom: true,
+    });
+    seenNames.add(name);
+  });
+
+  stateMap.forEach((st, name) => {
+    if (!name || seenNames.has(name) || hiddenDefaults.has(name)) return;
+    mergedItems.push({
+      name,
+      state: st || "no_probado",
+      note: notesMap.get(name) || "",
+      isCustom: true,
+    });
+    if (!customComponents.includes(name)) customComponents.push(name);
+    seenNames.add(name);
+  });
+
+  return {
+    items: mergedItems,
+    customComponents,
+    hiddenDefaultComponents: Array.from(hiddenDefaults),
+    notes: (savedSheet && (savedSheet.notes ?? savedSheet.generalNotes)) || "",
+    updatedAt: (savedSheet && savedSheet.updatedAt) || "",
+    dirty: false,
+  };
+}
+
+function stopDossierSubscriptions() {
+  // No-op kept for lifecycle compatibility
+}
+
+async function openQuoteDossierModal(id, initialTab = "resumen") {
+  const key = String(id);
+  const q = manualQuotesList.find((item) => String(item.id) === key);
+  if (!q) return;
+
+  activeDossierQuoteId = key;
+  activeDossierTab = initialTab || "resumen";
+  syncLocalQuoteCache(q);
+  const initialInternal = extractInternalFromRecord(q);
+  dossierInspectionDrafts = {
+    entry: buildInspectionDraftForQuote(q, initialInternal, "entry"),
+    delivery: buildInspectionDraftForQuote(q, initialInternal, "delivery"),
+  };
+
+  const modal = document.getElementById("modal-quote-dossier");
+  if (!modal) return;
+  modal.style.display = "flex";
+
+  syncDossierTabsUi();
+  renderQuoteDossierModalBody();
+
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) return;
+
+  try {
+    const gq = await getGithubQuotesModule();
+    const fresh = await gq.getManualQuoteById(key, cfg);
+    if (!fresh || activeDossierQuoteId !== key) return;
+    syncLocalQuoteCache(fresh);
+    const freshInternal = extractInternalFromRecord(fresh);
+    if (!dossierInspectionDrafts.entry || !dossierInspectionDrafts.entry.dirty) {
+      dossierInspectionDrafts.entry = buildInspectionDraftForQuote(fresh, freshInternal, "entry");
+    }
+    if (!dossierInspectionDrafts.delivery || !dossierInspectionDrafts.delivery.dirty) {
+      dossierInspectionDrafts.delivery = buildInspectionDraftForQuote(fresh, freshInternal, "delivery");
+    }
+    if (activeAdminSection === "presupuestos") {
+      updateManualQuotesListDomOnly();
+    }
+    if (activeDossierTab === "resumen") {
+      const noteInput = document.getElementById("dq-status-note");
+      if (!noteInput || document.activeElement !== noteInput) {
+        renderQuoteDossierModalBody();
+      }
+    } else if (activeDossierTab === "notas") {
+      updateDossierTimelineLogOnly(fresh, freshInternal);
+    } else {
+      const drKey = activeDossierTab === "ingreso" ? "entry" : "delivery";
+      if (!dossierInspectionDrafts[drKey]?.dirty) {
+        renderQuoteDossierModalBody();
+      }
+    }
+  } catch (e) {}
+}
+
+function closeQuoteDossierModal() {
+  activeDossierQuoteId = null;
+  dossierInspectionDrafts = { entry: null, delivery: null };
+  const modal = document.getElementById("modal-quote-dossier");
+  if (modal) modal.style.display = "none";
+}
+
+function syncDossierTabsUi() {
+  const tabs = document.querySelectorAll("#dq-tabs [data-dq-tab]");
+  tabs.forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-dq-tab") === activeDossierTab);
+  });
+}
+
+function switchQuoteDossierTab(tab) {
+  activeDossierTab = tab;
+  syncDossierTabsUi();
+  renderQuoteDossierModalBody();
+}
+
+function buildUnifiedChronologicalLog(q, internalData) {
+  const events = [];
+  if (Array.isArray(q.statusHistory)) {
+    q.statusHistory.forEach((ev) => {
+      if (!ev) return;
+      const targetLabel = ev.label || getManualQuoteStatusInfo(ev.status).label;
+      const transition = ev.previousLabel && ev.previousLabel !== targetLabel
+        ? `${ev.previousLabel} → ${targetLabel}`
+        : "";
+      events.push({
+        type: ev.actor === "client" ? "client" : "status",
+        badge: ev.actor === "client" ? "Cliente" : "Estado",
+        title: targetLabel,
+        transition,
+        note: ev.note || "",
+        timestamp: ev.timestamp || "",
+      });
+    });
+  }
+  if (internalData && Array.isArray(internalData.interventionHistory)) {
+    internalData.interventionHistory.forEach((ev) => {
+      if (!ev) return;
+      const catLabels = {
+        tech: "Intervención técnica",
+        diagnostic: "Diagnóstico",
+        parts: "Repuesto",
+        delivery: "Entrega",
+        inspection: "Inspección",
+        note: "Nota interna",
+        edit: "Edición",
+        client: "Cliente",
+        status: "Estado",
+      };
+      events.push({
+        type: ev.category === "client" ? "client" : (ev.category === "status" ? "status" : "tech"),
+        badge: catLabels[ev.category] || "Técnico",
+        title: ev.message || "",
+        transition: "",
+        note: "",
+        timestamp: ev.timestamp || "",
+      });
+    });
+  }
+  events.sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || "")));
+  return events;
+}
+
+function buildTimelineLogHtml(q, internalData) {
+  const events = buildUnifiedChronologicalLog(q, internalData);
+  if (events.length === 0) {
+    return `<p style="font-size:12.5px; color:#64748b; margin:8px 0 0;">Todavía no hay eventos registrados.</p>`;
+  }
+  return events
+    .map((ev) => {
+      const badgeCls = ev.type === "client" ? "is-client" : (ev.type === "status" ? "is-status" : "is-tech");
+      const dateStr = formatQuoteDateTime(ev.timestamp);
+      return `
+        <div class="mq-log-item">
+          <div class="mq-log-meta">
+            <span class="mq-log-badge ${badgeCls}">${escapeHtml(ev.badge)}</span>
+            <span>${escapeHtml(dateStr || "-")}</span>
+          </div>
+          <div class="mq-log-msg">${escapeHtml(ev.title)}</div>
+          ${ev.transition ? `<div style="font-size:11.5px; color:#64748b;">${escapeHtml(ev.transition)}</div>` : ""}
+          ${ev.note ? `<div style="font-size:12px; color:#475569;">${escapeHtml(ev.note)}</div>` : ""}
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function updateDossierTimelineLogOnly(q, internalData) {
+  const logEl = document.getElementById("dq-timeline-log");
+  if (!logEl) return;
+  logEl.innerHTML = buildTimelineLogHtml(q, internalData);
+}
+
+function renderDossierInspectionTab(q, internalData, mode) {
+  const draftKey = mode === "entry" ? "entry" : "delivery";
+  if (!dossierInspectionDrafts[draftKey]) {
+    dossierInspectionDrafts[draftKey] = buildInspectionDraftForQuote(q, internalData, mode);
+  }
+  const draft = dossierInspectionDrafts[draftKey];
+  const opts = getMqInspectionOptions();
+
+  const entrySaved = internalData && internalData.inspectionEntry;
+  const { map: entryMap } = mode === "delivery" ? extractInspectionItemsMap(entrySaved) : { map: new Map() };
+
+  const rowsHtml = draft.items
+    .map((item, idx) => {
+      const entryState = entryMap.get(item.name);
+      const changedVsEntry =
+        mode === "delivery" && entryState && entryState !== item.state;
+
+      const pillsHtml = opts
+        .map((opt) => {
+          const optVal = opt.value || opt.key;
+          const isActive = item.state === optVal;
+          return `<button type="button" class="mq-state-pill ${isActive ? "is-active" : ""}" data-state="${escapeHtml(optVal)}" onclick="setDossierInspectionItemState('${draftKey}', ${idx}, '${escapeHtml(optVal)}')">${escapeHtml(opt.label)}</button>`;
+        })
+        .join("");
+
+      return `
+        <div class="mq-comp-row" data-comp-idx="${idx}">
+          <div class="mq-comp-top">
+            <div class="mq-comp-name">
+              <span>${escapeHtml(item.name)}</span>
+              ${item.isCustom ? `<span class="mq-comp-custom-tag">Personalizado</span>` : ""}
+              ${
+                changedVsEntry
+                  ? `<span class="mq-diff-pill">Ingreso: ${escapeHtml(getMqInspectionStateLabel(entryState))} → Entrega: ${escapeHtml(getMqInspectionStateLabel(item.state))}</span>`
+                  : ""
+              }
+            </div>
+            <button type="button" class="btn btn-xs btn-danger-ghost" title="${item.isCustom ? "Quitar componente personalizado" : "Ocultar de la lista"}" onclick="removeDossierInspectionItem('${draftKey}', ${idx})">✕ Quitar</button>
+          </div>
+          <div class="mq-comp-states">${pillsHtml}</div>
+          <div class="mq-comp-note-row">
+            <input type="text" class="mq-comp-note-input" placeholder="Detalle u observación puntual (opcional)..." value="${escapeHtml(item.note || "")}" oninput="updateDossierInspectionItemNote('${draftKey}', ${idx}, this.value)">
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const savedLabel = draft.updatedAt ? `Último guardado: ${formatQuoteDateTime(draft.updatedAt)}` : "Sin guardar aún";
+  const titleText = mode === "entry" ? "📥 Ficha técnica de INGRESO al taller" : "📤 Ficha técnica de ENTREGA / control final";
+  const subText = mode === "entry"
+    ? "Registrá cómo llegó cada componente al recibir el dispositivo."
+    : "Verificá el estado de salida y comparalo automáticamente contra el ingreso.";
+
+  return `
+    <div class="mq-inspection-toolbar">
+      <div>
+        <div style="font-size:14px; font-weight:800; color:#0f172a;">${titleText}</div>
+        <div style="font-size:12px; color:#64748b;">${subText} · <strong>${escapeHtml(savedLabel)}</strong></div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button type="button" class="btn btn-xs btn-outline" onclick="markDossierUnsetItemsAs('${draftKey}', 'funciona')">✓ Marcar pendientes como Funciona</button>
+        <button type="button" class="btn btn-sm btn-primary" id="dq-save-insp-${draftKey}" onclick="saveDossierInspectionSheet('${draftKey}')">💾 Guardar ficha de ${mode === "entry" ? "ingreso" : "entrega"}</button>
+      </div>
+    </div>
+
+    <div class="mq-inspection-list" id="dq-inspection-list-${draftKey}">
+      ${rowsHtml}
+    </div>
+
+    <div class="mq-custom-add-row">
+      <input type="text" id="dq-custom-comp-input-${draftKey}" placeholder="Agregar componente personalizado (ej: Face ID, Lector de disco, Gatillo R2...)">
+      <button type="button" class="btn btn-sm btn-secondary" onclick="addDossierCustomComponent('${draftKey}')">➕ Agregar componente</button>
+    </div>
+
+    <div class="form-group" style="margin-top:14px; margin-bottom:0;">
+      <label for="dq-insp-notes-${draftKey}">Observaciones generales de ${mode === "entry" ? "ingreso" : "entrega"} (internas)</label>
+      <textarea id="dq-insp-notes-${draftKey}" rows="2" placeholder="Ej: Rayaduras en carcasa, sin bandeja SIM, batería inflada al abrir..." oninput="updateDossierInspectionGeneralNote('${draftKey}', this.value)">${escapeHtml(draft.notes || "")}</textarea>
+    </div>
+  `;
+}
+
+function renderQuoteDossierModalBody() {
+  if (!activeDossierQuoteId) return;
+  const key = String(activeDossierQuoteId);
+  const q = manualQuotesList.find((item) => String(item.id) === key);
+  const bodyEl = document.getElementById("dq-body");
+  const titleEl = document.getElementById("dq-title");
+  const subEl = document.getElementById("dq-subtitle");
+  const footerEl = document.getElementById("dq-footer");
+  if (!bodyEl || !q) return;
+
+  const cat = getMqCategoryMeta(q.deviceCategory);
+  const st = getManualQuoteStatusInfo(q.status);
+  const fullModel = [q.deviceBrand, q.deviceModel].filter(Boolean).join(" ");
+  const info = getEffectiveClientInfo(q);
+  const internalData = extractInternalFromRecord(q);
+
+  if (titleEl) titleEl.textContent = `${q.quoteNumber || key} · ${fullModel}`;
+  if (subEl) subEl.textContent = `${cat.icon} ${cat.label} · ${st.icon} ${st.label} · ${formatQuotePrice(q.estimatedPrice, q.currency)}`;
+
+  if (footerEl) {
+    const qWa = getQuoteWhatsAppHref(q);
+    const qLink = buildManualQuotePreviewUrl(key);
+    footerEl.innerHTML = `
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-right:auto;">
+        <button type="button" class="btn btn-sm btn-outline" onclick="copyManualQuoteLink('${escapeHtml(key)}')">📋 Copiar link</button>
+        <a href="${escapeHtml(qWa)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success" style="text-decoration:none;">💬 WhatsApp</a>
+        <a href="${escapeHtml(qLink)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="text-decoration:none;">👁️ Vista cliente</a>
+        <button type="button" class="btn btn-sm btn-secondary" onclick="closeQuoteDossierModal(); openEditManualQuoteModal('${escapeHtml(key)}')">✏️ Editar datos</button>
+      </div>
+      <button type="button" class="btn btn-secondary" onclick="closeQuoteDossierModal()">Cerrar</button>
+    `;
+  }
+
+  if (activeDossierTab === "resumen") {
+    const replyWa = getClientReplyWhatsAppHref(info, q);
+    const entryItemsCount = extractInspectionItemsMap(internalData.inspectionEntry).map.size;
+    const deliveryItemsCount = extractInspectionItemsMap(internalData.inspectionDelivery).map.size;
+
+    bodyEl.innerHTML = `
+      <div class="mq-status-update-bar">
+        <select id="dq-status-select">${buildStatusOptionsMarkup(q.status)}</select>
+        <input type="text" id="dq-status-note" placeholder="Nota opcional para el historial (ej: repuesto recibido, listo p/ retiro)...">
+        <button type="button" class="btn btn-sm btn-primary" onclick="saveDossierStatusUpdate()">✓ Actualizar estado</button>
+      </div>
+
+      <div class="mq-dossier-grid">
+        <div class="mq-dossier-card">
+          <h4><span>Detalle técnico y valores</span></h4>
+          <div class="mq-kv"><span>Código</span><strong>${escapeHtml(q.quoteNumber || key)}</strong></div>
+          <div class="mq-kv"><span>Categoría</span><strong>${cat.icon} ${escapeHtml(cat.label)}</strong></div>
+          <div class="mq-kv"><span>Equipo</span><strong>${escapeHtml(fullModel)}</strong></div>
+          ${q.deviceSerialOrImei ? `<div class="mq-kv"><span>Serie / IMEI</span><strong>${escapeHtml(q.deviceSerialOrImei)}</strong></div>` : ""}
+          ${q.deviceReceptionState ? `<div class="mq-kv"><span>Recepción</span><strong>${escapeHtml(q.deviceReceptionState)}</strong></div>` : ""}
+          <div class="mq-kv"><span>Reparación</span><strong>${escapeHtml(q.repairTitle)}</strong></div>
+          <div class="mq-kv"><span>Diagnóstico</span><strong>${escapeHtml(q.diagnosis || "-")}</strong></div>
+          ${q.workToPerform ? `<div class="mq-kv"><span>Trabajo a realizar</span><strong>${escapeHtml(q.workToPerform)}</strong></div>` : ""}
+          <div class="mq-kv"><span>Total</span><strong>${escapeHtml(formatQuotePrice(q.estimatedPrice, q.currency))}</strong></div>
+          <div class="mq-kv"><span>Demora estimada</span><strong>${escapeHtml(q.estimatedTime || "-")}</strong></div>
+          <div class="mq-kv"><span>Garantía</span><strong>${escapeHtml(q.warrantyText || "-")}</strong></div>
+          <div class="mq-kv"><span>Obs. cliente</span><strong>${escapeHtml(q.notesForClient || "-")}</strong></div>
+          <div class="mq-kv"><span>Ficha de ingreso</span><strong>${entryItemsCount > 0 ? `✓ Cargada (${entryItemsCount} ítems)` : "Pendiente"}</strong></div>
+          <div class="mq-kv"><span>Ficha de entrega</span><strong>${deliveryItemsCount > 0 ? `✓ Cargada (${deliveryItemsCount} ítems)` : "Pendiente"}</strong></div>
+        </div>
+
+        <div class="mq-dossier-card">
+          <h4><span>Cliente y acceso al equipo</span></h4>
+          <div class="mq-kv"><span>Nombre completo</span><strong>${escapeHtml(info.name || "-")}</strong></div>
+          <div class="mq-kv">
+            <span>Teléfono / WhatsApp</span>
+            <strong>
+              ${replyWa
+                ? `<a href="${escapeHtml(replyWa)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1; text-decoration:underline;">${escapeHtml(info.phone || info.whatsapp)}</a>`
+                : escapeHtml(info.phone || info.whatsapp || "-")}
+            </strong>
+          </div>
+          <div class="mq-kv"><span>DNI</span><strong>${escapeHtml(info.dni || "-")}</strong></div>
+          ${info.email ? `<div class="mq-kv"><span>Correo</span><strong>${escapeHtml(info.email)}</strong></div>` : ""}
+          ${info.address ? `<div class="mq-kv"><span>Dirección</span><strong>${escapeHtml(info.address)}</strong></div>` : ""}
+          ${
+            q.status === "rechazado"
+              ? `<div class="mq-rejection-box"><strong>Presupuesto rechazado</strong>${q.rejectionReason ? `<div style="margin-top:4px;">Motivo: ${escapeHtml(q.rejectionReason)}</div>` : ""}</div>`
+              : renderClientUnlockDetailsMarkup(key, info.sub, "Pendiente de aceptación digital por parte del cliente.")
+          }
+          ${
+            internalData.privateNotes
+              ? `<div style="margin-top:10px; padding:10px; border-radius:8px; background:#fffbeb; border:1px solid #fde68a; font-size:12px; color:#92400e;"><strong>🔒 Nota privada del administrador:</strong><div style="margin-top:3px; white-space:pre-wrap;">${escapeHtml(internalData.privateNotes)}</div></div>`
+              : ""
+          }
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (activeDossierTab === "ingreso") {
+    bodyEl.innerHTML = renderDossierInspectionTab(q, internalData, "entry");
+    return;
+  }
+
+  if (activeDossierTab === "entrega") {
+    bodyEl.innerHTML = renderDossierInspectionTab(q, internalData, "delivery");
+    return;
+  }
+
+  if (activeDossierTab === "notas") {
+    bodyEl.innerHTML = `
+      <div class="mq-notes-split">
+        <div class="mq-notes-box is-private">
+          <div style="font-size:13px; font-weight:800; color:#92400e; margin-bottom:4px;">🔒 Notas privadas del administrador</div>
+          <p style="font-size:11.5px; color:#b45309; margin:0 0 8px 0;">Uso exclusivo interno del taller. El cliente nunca ve este texto.</p>
+          <textarea id="dq-private-notes" rows="4" placeholder="Costos de repuesto, proveedor, detalles internos de placa...">${escapeHtml(internalData.privateNotes || "")}</textarea>
+          <button type="button" class="btn btn-sm btn-warning" style="margin-top:8px;" onclick="saveDossierPrivateNotes()">💾 Guardar nota privada</button>
+        </div>
+
+        <div class="mq-notes-box">
+          <div style="font-size:13px; font-weight:800; color:#0f172a; margin-bottom:4px;">💬 Observaciones para el cliente</div>
+          <p style="font-size:11.5px; color:#64748b; margin:0 0 8px 0;">Este texto se muestra en la página privada del enlace del cliente.</p>
+          <textarea id="dq-public-notes" rows="4" placeholder="Indicaciones o aclaraciones visibles para el cliente...">${escapeHtml(q.notesForClient || "")}</textarea>
+          <button type="button" class="btn btn-sm btn-primary" style="margin-top:8px;" onclick="saveDossierPublicNotes()">💾 Actualizar obs. cliente</button>
+        </div>
+      </div>
+
+      <div class="mq-dossier-card">
+        <h4><span>➕ Registrar intervención o novedad técnica</span></h4>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <select id="dq-intervention-cat" style="width:auto; min-width:150px;">
+            <option value="tech">🔧 Intervención técnica</option>
+            <option value="diagnostic">🔍 Diagnóstico</option>
+            <option value="parts">📦 Repuesto / Insumo</option>
+            <option value="delivery">📦 Control / Entrega</option>
+          </select>
+          <input type="text" id="dq-intervention-msg" style="flex:1; min-width:220px;" placeholder="Ej: Se reemplazó pin de carga y se midió consumo en 5V...">
+          <button type="button" class="btn btn-sm btn-primary" onclick="addDossierIntervention()">➕ Agregar al historial</button>
+        </div>
+
+        <h4 style="margin-top:16px;"><span>🕒 Historial cronológico completo</span></h4>
+        <div class="mq-timeline-log" id="dq-timeline-log">
+          ${buildTimelineLogHtml(q, internalData)}
+        </div>
+      </div>
+    `;
+  }
+}
+
+async function saveDossierStatusUpdate() {
+  if (!activeDossierQuoteId) return;
+  const sel = document.getElementById("dq-status-select");
+  const noteEl = document.getElementById("dq-status-note");
+  if (!sel) return;
+  await handleManualQuoteStatusChange(activeDossierQuoteId, sel.value, noteEl ? noteEl.value.trim() : "");
+  if (noteEl) noteEl.value = "";
+  renderQuoteDossierModalBody();
+}
+
+function setDossierInspectionItemState(draftKey, itemIdx, stateValue) {
+  const draft = dossierInspectionDrafts[draftKey];
+  if (!draft || !draft.items[itemIdx]) return;
+  draft.items[itemIdx].state = stateValue;
+  draft.dirty = true;
+  renderQuoteDossierModalBody();
+}
+
+function updateDossierInspectionItemNote(draftKey, itemIdx, noteVal) {
+  const draft = dossierInspectionDrafts[draftKey];
+  if (!draft || !draft.items[itemIdx]) return;
+  draft.items[itemIdx].note = String(noteVal || "");
+  draft.dirty = true;
+}
+
+function updateDossierInspectionGeneralNote(draftKey, val) {
+  const draft = dossierInspectionDrafts[draftKey];
+  if (!draft) return;
+  draft.notes = String(val || "");
+  draft.dirty = true;
+}
+
+function markDossierUnsetItemsAs(draftKey, targetState) {
+  const draft = dossierInspectionDrafts[draftKey];
+  if (!draft) return;
+  draft.items.forEach((it) => {
+    if (!it.state || it.state === "no_probado") {
+      it.state = targetState;
+    }
+  });
+  draft.dirty = true;
+  renderQuoteDossierModalBody();
+}
+
+function addDossierCustomComponent(draftKey) {
+  const input = document.getElementById(`dq-custom-comp-input-${draftKey}`);
+  const name = String(input ? input.value : "").trim().slice(0, 80);
+  if (!name) {
+    showAlert("⚠️ Escribí el nombre del componente a agregar.");
+    return;
+  }
+  const activeDraft = dossierInspectionDrafts[draftKey];
+  if (activeDraft && activeDraft.items.some((it) => it.name.toLowerCase() === name.toLowerCase())) {
+    showAlert("⚠️ Ese componente ya está en la ficha.");
+    return;
+  }
+  ["entry", "delivery"].forEach((k) => {
+    const dr = dossierInspectionDrafts[k];
+    if (dr) {
+      if (!dr.customComponents.includes(name)) {
+        dr.customComponents.push(name);
+      }
+      dr.hiddenDefaultComponents = dr.hiddenDefaultComponents.filter((h) => h !== name);
+      if (!dr.items.some((it) => it.name.toLowerCase() === name.toLowerCase())) {
+        dr.items.push({ name, state: "no_probado", note: "", isCustom: true });
+      }
+      if (k === draftKey) dr.dirty = true;
+    }
+  });
+  renderQuoteDossierModalBody();
+}
+
+function removeDossierInspectionItem(draftKey, itemIdx) {
+  const currentDraft = dossierInspectionDrafts[draftKey];
+  const item = currentDraft && currentDraft.items[itemIdx];
+  if (!item) return;
+  const targetName = item.name;
+  const wasCustom = item.isCustom;
+
+  ["entry", "delivery"].forEach((k) => {
+    const dr = dossierInspectionDrafts[k];
+    if (!dr) return;
+    dr.items = dr.items.filter((it) => it.name !== targetName);
+    if (wasCustom) {
+      dr.customComponents = dr.customComponents.filter((c) => c !== targetName);
+    } else if (!dr.hiddenDefaultComponents.includes(targetName)) {
+      dr.hiddenDefaultComponents.push(targetName);
+    }
+    if (k === draftKey) dr.dirty = true;
+  });
+  renderQuoteDossierModalBody();
+}
+
+async function saveDossierInspectionSheet(draftKey) {
+  if (!activeDossierQuoteId) return;
+  const draft = dossierInspectionDrafts[draftKey];
+  if (!draft) return;
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión para guardar la ficha.");
+    return;
+  }
+
+  const mode = draftKey === "entry" ? "entry" : "delivery";
+  const btn = document.getElementById(`dq-save-insp-${draftKey}`);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Guardando...";
+  }
+  try {
+    const gq = await getGithubQuotesModule();
+    const itemsRecord = {};
+    const itemNotesRecord = {};
+    draft.items.forEach((it) => {
+      if (!it || !it.name) return;
+      itemsRecord[it.name] = it.state || "no_probado";
+      const cleanNote = String(it.note || "").trim();
+      if (cleanNote) {
+        itemNotesRecord[it.name] = cleanNote;
+      }
+    });
+
+    const updated = await gq.saveQuoteInspection(
+      activeDossierQuoteId,
+      mode,
+      {
+        notes: draft.notes || "",
+        items: itemsRecord,
+        itemNotes: itemNotesRecord,
+      },
+      draft.customComponents,
+      draft.hiddenDefaultComponents,
+      cfg
+    );
+    syncLocalQuoteCache(updated);
+    const updatedInternal = extractInternalFromRecord(updated);
+    dossierInspectionDrafts[draftKey] = buildInspectionDraftForQuote(updated, updatedInternal, mode);
+    renderQuoteDossierModalBody();
+    showAlert(`✓ Ficha de ${mode === "entry" ? "ingreso" : "entrega"} guardada en GitHub correctamente.`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "No se pudo guardar la ficha de inspección.";
+    showAlert(`⚠️ ${msg}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = `💾 Guardar ficha de ${mode === "entry" ? "ingreso" : "entrega"}`;
+    }
+  }
+}
+
+async function saveDossierPrivateNotes() {
+  if (!activeDossierQuoteId) return;
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión.");
+    return;
+  }
+  const el = document.getElementById("dq-private-notes");
+  const text = String(el ? el.value : "").trim();
+  try {
+    const gq = await getGithubQuotesModule();
+    const updated = await gq.saveQuotePrivateNotes(activeDossierQuoteId, text, cfg);
+    syncLocalQuoteCache(updated);
+    showAlert("✓ Nota privada guardada en GitHub.");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "No se pudo guardar la nota privada.";
+    showAlert(`⚠️ ${msg}`);
+  }
+}
+
+async function saveDossierPublicNotes() {
+  if (!activeDossierQuoteId) return;
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión.");
+    return;
+  }
+  const el = document.getElementById("dq-public-notes");
+  const text = String(el ? el.value : "").trim();
+  try {
+    const gq = await getGithubQuotesModule();
+    const updated = await gq.updateQuoteClientNotesOnly(activeDossierQuoteId, text, cfg);
+    syncLocalQuoteCache(updated);
+    if (activeAdminSection === "presupuestos") {
+      updateManualQuotesListDomOnly();
+    }
+    showAlert("✓ Observaciones públicas actualizadas en GitHub.");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "No se pudieron actualizar las observaciones para el cliente.";
+    showAlert(`⚠️ ${msg}`);
+  }
+}
+
+async function addDossierIntervention() {
+  if (!activeDossierQuoteId) return;
+  const cfg = getQuotesRepoCfg();
+  if (!cfg.token) {
+    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión.");
+    return;
+  }
+  const msgEl = document.getElementById("dq-intervention-msg");
+  const catEl = document.getElementById("dq-intervention-cat");
+  const message = String(msgEl ? msgEl.value : "").trim();
+  const category = String(catEl ? catEl.value : "tech");
+  if (!message) {
+    showAlert("⚠️ Escribí el detalle de la intervención antes de agregar.");
+    return;
+  }
+  try {
+    const gq = await getGithubQuotesModule();
+    const updated = await gq.addQuoteIntervention(activeDossierQuoteId, message, category, cfg);
+    syncLocalQuoteCache(updated);
+    if (msgEl) msgEl.value = "";
+    updateDossierTimelineLogOnly(updated, extractInternalFromRecord(updated));
+    showAlert("✓ Intervención agregada al historial en GitHub.");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "No se pudo agregar la intervención.";
+    showAlert(`⚠️ ${msg}`);
+  }
+}
+
 function renderPresupuestosSection() {
   const container = document.getElementById("presupuestos-content-area");
   if (!container) return;
 
+  const cfg = getQuotesRepoCfg();
   const activeShareQuote = lastGeneratedQuoteId
     ? (manualQuotesList.find((q) => String(q.id) === String(lastGeneratedQuoteId)) || lastGeneratedQuoteObj)
     : null;
@@ -6960,67 +8268,117 @@ function renderPresupuestosSection() {
   const waHref = activeShareQuote ? getQuoteWhatsAppHref(activeShareQuote) : "#";
   const { count, html: listHtml } = buildQuotesListMarkup();
 
-  // Conteo de estados
-  const totalCount = manualQuotesList.length;
-  const pendingCount = manualQuotesList.filter(q => q.status === "pendiente").length;
-  const inProgressCount = manualQuotesList.filter(q => q.status === "en_revision" || q.status === "en_reparacion" || q.status === "aceptado").length;
-  const readyCount = manualQuotesList.filter(q => q.status === "listo").length;
-
   container.innerHTML = `
     <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
       <div>
-        <div style="font-size: 15px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 8px;">
-          <span>📝 Presupuestos Manuales y Seguimiento en Vivo</span>
-          <span style="font-size: 11.5px; background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 999px; font-weight: 700;">GitHub Pages 100% Compatible</span>
+        <div style="font-size: 15px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <span>📝 Presupuestos Manuales y Seguimiento Técnico</span>
+          <span style="font-size: 11.5px; background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 999px; font-weight: 700;">GitHub API (${escapeHtml(cfg.owner)}/${escapeHtml(cfg.repo)})</span>
         </div>
         <p style="font-size: 12.5px; color: #64748b; margin: 3px 0 0 0;">
-          Creá un presupuesto a mano, pasale el link al cliente por WhatsApp y cuando lo acepte vas a ver su clave, PIN o patrón y actualizar el paso de reparación.
+          Creá presupuestos individuales en <code>presupuestos/</code>, enviá el enlace único al cliente, registrá fichas de ingreso/entrega y actualizá el avance paso a paso.
         </p>
+        ${mqListError ? `<p style="font-size:12px; color:#dc2626; margin:4px 0 0 0; font-weight:700;">⚠️ ${escapeHtml(mqListError)}</p>` : ""}
       </div>
 
-      <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 12.5px;">
-        <span style="background: #f1f5f9; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #334155;">Total: ${totalCount}</span>
-        <span style="background: #fffbeb; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #b45309;">⏳ Pendientes: ${pendingCount}</span>
-        <span style="background: #f0f9ff; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #0284c7;">🔧 En curso: ${inProgressCount}</span>
-        <span style="background: #f0fdf4; padding: 4px 10px; border-radius: 8px; font-weight: 700; color: #16a34a;">✅ Listos: ${readyCount}</span>
-      </div>
+      <div id="mq-summary-counters" style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px;"></div>
     </div>
 
     <div class="mq-layout">
       <div class="mq-panel">
-        <h3 class="mq-panel-title">Crear presupuesto para celular</h3>
-        <p class="mq-panel-sub">Completá los datos del equipo para generar el link único de confirmación.</p>
+        <h3 class="mq-panel-title">Crear presupuesto personalizado</h3>
+        <p class="mq-panel-sub">Completá los datos del equipo, cliente y reparación para generar el link individual.</p>
 
         <form id="mq-form" onsubmit="handleSaveManualQuote(event)">
+          <div class="form-group">
+            <label for="mq-category">Tipo de dispositivo <span class="req">*</span></label>
+            <select id="mq-category" onchange="syncManualQuoteFormDraft()">
+              <option value="celulares" ${mqFormDraft.deviceCategory === "celulares" ? "selected" : ""}>📱 Celulares</option>
+              <option value="notebooks" ${mqFormDraft.deviceCategory === "notebooks" ? "selected" : ""}>💻 Notebooks</option>
+              <option value="consolas_ps" ${mqFormDraft.deviceCategory === "consolas_ps" ? "selected" : ""}>🎮 Consolas PlayStation</option>
+              <option value="mandos" ${mqFormDraft.deviceCategory === "mandos" ? "selected" : ""}>🕹️ Mandos y joysticks</option>
+              <option value="otros" ${mqFormDraft.deviceCategory === "otros" ? "selected" : ""}>🔧 Otros dispositivos</option>
+            </select>
+          </div>
+
           <div class="mq-grid-2">
             <div class="form-group">
               <label for="mq-brand">Marca</label>
-              <input type="text" id="mq-brand" list="mq-brands-list" placeholder="Ej: Apple, Samsung, Motorola" value="${escapeHtml(mqFormDraft.deviceBrand)}" oninput="syncManualQuoteFormDraft()">
+              <input type="text" id="mq-brand" list="mq-brands-list" placeholder="Ej: Apple, Samsung, Sony" value="${escapeHtml(mqFormDraft.deviceBrand)}" oninput="syncManualQuoteFormDraft()">
               <datalist id="mq-brands-list">
                 <option value="Apple">
                 <option value="Samsung">
                 <option value="Motorola">
                 <option value="Xiaomi">
+                <option value="Sony PlayStation">
+                <option value="Lenovo">
+                <option value="HP">
+                <option value="Asus">
+                <option value="Acer">
+                <option value="Dell">
                 <option value="Huawei">
-                <option value="Realme">
                 <option value="LG">
               </datalist>
             </div>
             <div class="form-group">
               <label for="mq-model">Modelo <span class="req">*</span></label>
-              <input type="text" id="mq-model" required placeholder="Ej: iPhone 13 Pro / Galaxy A54" value="${escapeHtml(mqFormDraft.deviceModel)}" oninput="syncManualQuoteFormDraft()">
+              <input type="text" id="mq-model" required placeholder="Ej: iPhone 13 Pro / PS5 / DualSense" value="${escapeHtml(mqFormDraft.deviceModel)}" oninput="syncManualQuoteFormDraft()">
             </div>
-          </div>
-
-          <div class="form-group">
-            <label for="mq-work">Trabajo / Reparación <span class="req">*</span></label>
-            <input type="text" id="mq-work" required placeholder="Ej: Cambio de módulo OLED original + sellado" value="${escapeHtml(mqFormDraft.repairTitle)}" oninput="syncManualQuoteFormDraft()">
           </div>
 
           <div class="mq-grid-2">
             <div class="form-group">
-              <label for="mq-price">Precio estimado <span class="req">*</span></label>
-              <input type="text" inputmode="numeric" id="mq-price" required placeholder="Ej: 95.000 o 95000" value="${escapeHtml(mqFormDraft.estimatedPrice)}" oninput="syncManualQuoteFormDraft()">
+              <label for="mq-device-serial">Número de serie o IMEI</label>
+              <input type="text" id="mq-device-serial" placeholder="Ej: 356984102938471 o S/N" value="${escapeHtml(mqFormDraft.deviceSerialOrImei)}" oninput="syncManualQuoteFormDraft()">
+            </div>
+            <div class="form-group">
+              <label for="mq-device-reception">Estado de recepción</label>
+              <input type="text" id="mq-device-reception" placeholder="Ej: Módulo trizado, ingresa apagado" value="${escapeHtml(mqFormDraft.deviceReceptionState)}" oninput="syncManualQuoteFormDraft()">
+            </div>
+          </div>
+
+          <div class="mq-section-divider">Datos del cliente (opcional / pre-carga)</div>
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="mq-client-first-name">Nombre</label>
+              <input type="text" id="mq-client-first-name" placeholder="Ej: Lucas" value="${escapeHtml(mqFormDraft.clientFirstName)}" oninput="syncManualQuoteFormDraft()">
+            </div>
+            <div class="form-group">
+              <label for="mq-client-last-name">Apellido</label>
+              <input type="text" id="mq-client-last-name" placeholder="Ej: Gómez" value="${escapeHtml(mqFormDraft.clientLastName)}" oninput="syncManualQuoteFormDraft()">
+            </div>
+            <div class="form-group">
+              <label for="mq-client-dni">DNI</label>
+              <input type="text" id="mq-client-dni" placeholder="Ej: 38.456.789" value="${escapeHtml(mqFormDraft.clientDni)}" oninput="syncManualQuoteFormDraft()">
+            </div>
+            <div class="form-group">
+              <label for="mq-client-phone">Teléfono</label>
+              <input type="tel" id="mq-client-phone" placeholder="Ej: 11 5555-4444" value="${escapeHtml(mqFormDraft.clientPhone)}" oninput="syncManualQuoteFormDraft()">
+            </div>
+            <div class="form-group">
+              <label for="mq-client-whatsapp">WhatsApp</label>
+              <input type="tel" id="mq-client-whatsapp" placeholder="Ej: 5491155554444" value="${escapeHtml(mqFormDraft.clientWhatsapp)}" oninput="syncManualQuoteFormDraft()">
+            </div>
+            <div class="form-group">
+              <label for="mq-client-email">Correo electrónico</label>
+              <input type="email" id="mq-client-email" placeholder="Ej: lucas@correo.com" value="${escapeHtml(mqFormDraft.clientEmail)}" oninput="syncManualQuoteFormDraft()">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="mq-client-address">Dirección (opcional)</label>
+            <input type="text" id="mq-client-address" placeholder="Opcional — calle y altura" value="${escapeHtml(mqFormDraft.clientAddress)}" oninput="syncManualQuoteFormDraft()">
+          </div>
+
+          <div class="mq-section-divider">Detalle técnico y presupuesto</div>
+          <div class="form-group">
+            <label for="mq-work">Reparación solicitada <span class="req">*</span></label>
+            <input type="text" id="mq-work" required placeholder="Ej: Cambio de módulo OLED original / Limpieza + pasta térmica" value="${escapeHtml(mqFormDraft.repairTitle)}" oninput="syncManualQuoteFormDraft()">
+          </div>
+
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="mq-price">Precio de reparación <span class="req">*</span></label>
+              <input type="text" inputmode="decimal" id="mq-price" required placeholder="Ej: 95.000 o 95000" value="${escapeHtml(mqFormDraft.estimatedPrice)}" oninput="syncManualQuoteFormDraft()">
             </div>
             <div class="form-group">
               <label for="mq-currency">Moneda</label>
@@ -7037,28 +8395,38 @@ function renderPresupuestosSection() {
               <input type="text" id="mq-warranty" placeholder="Ej: 90 días de garantía" value="${escapeHtml(mqFormDraft.warrantyText)}" oninput="syncManualQuoteFormDraft()">
             </div>
             <div class="form-group">
-              <label for="mq-time">Demora estimada</label>
+              <label for="mq-time">Tiempo estimado</label>
               <input type="text" id="mq-time" placeholder="Ej: En el día (2 a 3 hs)" value="${escapeHtml(mqFormDraft.estimatedTime)}" oninput="syncManualQuoteFormDraft()">
             </div>
           </div>
 
           <div class="form-group">
-            <label for="mq-diagnosis">Diagnóstico técnico / falla observada</label>
-            <input type="text" id="mq-diagnosis" placeholder="Ej: Pantalla rajada sin imagen, táctil no responde" value="${escapeHtml(mqFormDraft.diagnosis)}" oninput="syncManualQuoteFormDraft()">
+            <label for="mq-diagnosis">Diagnóstico técnico</label>
+            <textarea id="mq-diagnosis" rows="2" placeholder="Ej: Pantalla sin imagen, consumo normal, conector sulfatado" oninput="syncManualQuoteFormDraft()">${escapeHtml(mqFormDraft.diagnosis)}</textarea>
           </div>
 
           <div class="form-group">
-            <label for="mq-notes">Observaciones para el cliente</label>
-            <textarea id="mq-notes" rows="2" placeholder="Ej: Traer el celular con algo de carga. Se requiere clave o patrón para probarlo." oninput="syncManualQuoteFormDraft()">${escapeHtml(mqFormDraft.notesForClient)}</textarea>
+            <label for="mq-work-perform">Trabajo que se realizará</label>
+            <textarea id="mq-work-perform" rows="2" placeholder="Procedimiento completo, repuesto a utilizar y pruebas finales..." oninput="syncManualQuoteFormDraft()">${escapeHtml(mqFormDraft.workToPerform)}</textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="mq-notes">Observaciones para el cliente (públicas)</label>
+            <textarea id="mq-notes" rows="2" placeholder="Visible para el cliente en su link (ej: traer con carga o accesorios)." oninput="syncManualQuoteFormDraft()">${escapeHtml(mqFormDraft.notesForClient)}</textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="mq-private-notes">🔒 Notas privadas del administrador (solo admin)</label>
+            <textarea id="mq-private-notes" rows="2" placeholder="Uso interno del taller (repuesto, costo, detalles). El cliente no ve esto." oninput="syncManualQuoteFormDraft()">${escapeHtml(mqFormDraft.privateNotes)}</textarea>
           </div>
 
           <label class="mq-checkbox-box">
             <input type="checkbox" id="mq-require-access" ${mqFormDraft.requireDeviceAccess ? "checked" : ""} onchange="syncManualQuoteFormDraft()">
-            <span>Solicitar clave, PIN o patrón de desbloqueo al cliente al aceptar</span>
+            <span>Solicitar clave, PIN o patrón de desbloqueo opcional al cliente al aceptar</span>
           </label>
 
           <button type="submit" class="btn btn-primary btn-block" ${mqSubmitting ? "disabled" : ""}>
-            ${mqSubmitting ? "Guardando presupuesto..." : "✨ Crear presupuesto y generar link"}
+            ${mqSubmitting ? "Guardando presupuesto en GitHub..." : "✨ Crear presupuesto y generar link"}
           </button>
         </form>
 
@@ -7094,17 +8462,23 @@ function renderPresupuestosSection() {
             <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "todos" ? "active" : ""}" data-status="todos" onclick="setManualQuoteStatusFilter('todos')">Todos</button>
             <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "pendiente" ? "active" : ""}" data-status="pendiente" onclick="setManualQuoteStatusFilter('pendiente')">⏳ Pendientes</button>
             <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "aceptado" ? "active" : ""}" data-status="aceptado" onclick="setManualQuoteStatusFilter('aceptado')">✓ Aceptados</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_revision" ? "active" : ""}" data-status="en_revision" onclick="setManualQuoteStatusFilter('en_revision')">🔍 En revisión</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_reparacion" ? "active" : ""}" data-status="en_reparacion" onclick="setManualQuoteStatusFilter('en_reparacion')">🔧 En reparación</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "equipo_recibido" ? "active" : ""}" data-status="equipo_recibido" onclick="setManualQuoteStatusFilter('equipo_recibido')">📥 Recibidos</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_diagnostico" ? "active" : ""}" data-status="en_diagnostico" onclick="setManualQuoteStatusFilter('en_diagnostico')">🔍 Diagnóstico</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "esperando_autorizacion" ? "active" : ""}" data-status="esperando_autorizacion" onclick="setManualQuoteStatusFilter('esperando_autorizacion')">📝 Esp. autoriz.</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "esperando_repuesto" ? "active" : ""}" data-status="esperando_repuesto" onclick="setManualQuoteStatusFilter('esperando_repuesto')">📦 Esp. repuesto</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_reparacion" ? "active" : ""}" data-status="en_reparacion" onclick="setManualQuoteStatusFilter('en_reparacion')">🔧 Reparando</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "en_pruebas" ? "active" : ""}" data-status="en_pruebas" onclick="setManualQuoteStatusFilter('en_pruebas')">🧪 En pruebas</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "reparacion_finalizada" ? "active" : ""}" data-status="reparacion_finalizada" onclick="setManualQuoteStatusFilter('reparacion_finalizada')">🛠️ Finalizadas</button>
             <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "listo" ? "active" : ""}" data-status="listo" onclick="setManualQuoteStatusFilter('listo')">✅ Listos</button>
-            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "entregado" ? "active" : ""}" data-status="entregado" onclick="setManualQuoteStatusFilter('entregado')">📦 Entregados</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "entregado" ? "active" : ""}" data-status="entregado" onclick="setManualQuoteStatusFilter('entregado')">🤝 Entregados</button>
+            <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "rechazado" ? "active" : ""}" data-status="rechazado" onclick="setManualQuoteStatusFilter('rechazado')">✕ Rechazados</button>
             <button type="button" class="mq-status-tab ${manualQuoteStatusFilter === "cancelado" ? "active" : ""}" data-status="cancelado" onclick="setManualQuoteStatusFilter('cancelado')">✕ Cancelados</button>
           </div>
         </div>
 
         <div class="search-wrap" style="margin-bottom: 14px; max-width: 100%;">
           <span class="search-icon">🔍</span>
-          <input type="text" placeholder="Buscar por código, marca, modelo, trabajo, nombre o teléfono..." value="${escapeHtml(manualQuoteSearchTerm)}" oninput="handleManualQuoteSearch(this.value)">
+          <input type="text" placeholder="Buscar por código, categoría, marca, modelo, trabajo, cliente, teléfono o DNI..." value="${escapeHtml(manualQuoteSearchTerm)}" oninput="handleManualQuoteSearch(this.value)">
         </div>
 
         <div class="mq-quotes-list" id="mq-quotes-list">
@@ -7113,14 +8487,17 @@ function renderPresupuestosSection() {
       </div>
     </div>
   `;
+  updateSummaryCountersDomOnly();
 }
 
-// Exports de Presupuestos a mano
+// Exports de Presupuestos a mano y Ficha Técnica
 window.renderPresupuestosSection = renderPresupuestosSection;
+window.refreshManualQuotesFromGithub = refreshManualQuotesFromGithub;
 window.startNewManualQuote = startNewManualQuote;
 window.handleSaveManualQuote = handleSaveManualQuote;
 window.copyManualQuoteLink = copyManualQuoteLink;
 window.copyQuotePin = copyQuotePin;
+window.copyQuotePinById = copyQuotePinById;
 window.handleManualQuoteStatusChange = handleManualQuoteStatusChange;
 window.requestDeleteManualQuote = requestDeleteManualQuote;
 window.cancelDeleteManualQuote = cancelDeleteManualQuote;
@@ -7132,6 +8509,24 @@ window.handleManualQuoteSearch = handleManualQuoteSearch;
 window.syncManualQuoteFormDraft = syncManualQuoteFormDraft;
 window.savePublicQuoteOrigin = savePublicQuoteOrigin;
 window.resetPublicQuoteOrigin = resetPublicQuoteOrigin;
+window.openEditManualQuoteModal = openEditManualQuoteModal;
+window.closeEditManualQuoteModal = closeEditManualQuoteModal;
+window.handleUpdateManualQuote = handleUpdateManualQuote;
+window.openQuoteDossierModal = openQuoteDossierModal;
+window.closeQuoteDossierModal = closeQuoteDossierModal;
+window.switchQuoteDossierTab = switchQuoteDossierTab;
+window.saveDossierStatusUpdate = saveDossierStatusUpdate;
+window.setDossierInspectionItemState = setDossierInspectionItemState;
+window.updateDossierInspectionItemNote = updateDossierInspectionItemNote;
+window.updateDossierInspectionGeneralNote = updateDossierInspectionGeneralNote;
+window.markDossierUnsetItemsAs = markDossierUnsetItemsAs;
+window.addDossierCustomComponent = addDossierCustomComponent;
+window.removeDossierInspectionItem = removeDossierInspectionItem;
+window.saveDossierInspectionSheet = saveDossierInspectionSheet;
+window.saveDossierPrivateNotes = saveDossierPrivateNotes;
+window.saveDossierPublicNotes = saveDossierPublicNotes;
+window.addDossierIntervention = addDossierIntervention;
+
 
 
 

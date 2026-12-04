@@ -2790,14 +2790,21 @@ textarea:focus {
 .mq-status-text {
   font-weight: 800;
 }
-.mq-status-text.st-pendiente { color: #b45309; }
-.mq-status-text.st-aceptado { color: #15803d; }
+.mq-status-text.st-pendiente,
+.mq-status-text.st-esperando_autorizacion,
+.mq-status-text.st-esperando_repuesto { color: #b45309; }
+.mq-status-text.st-aceptado,
+.mq-status-text.st-reparacion_finalizada,
+.mq-status-text.st-listo { color: #15803d; }
+.mq-status-text.st-equipo_recibido,
+.mq-status-text.st-en_diagnostico,
 .mq-status-text.st-en_revision { color: #2563eb; }
 .mq-status-text.st-en_reparacion,
+.mq-status-text.st-en_pruebas,
 .mq-status-text.st-reparando { color: #0369a1; }
-.mq-status-text.st-listo { color: #15803d; }
 .mq-status-text.st-entregado { color: #475569; }
-.mq-status-text.st-cancelado { color: #dc2626; }
+.mq-status-text.st-cancelado,
+.mq-status-text.st-rechazado { color: #dc2626; }
 
 .model-card.model-accordion.is-collapsed .model-accordion-body {
   display: none;
@@ -2975,5 +2982,344 @@ textarea:focus {
   padding: 4px 10px;
   border-radius: 6px;
 }
+
+.mq-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 720px) {
+  .mq-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mq-section-divider {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #64748b;
+  margin: 14px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mq-category-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #e2e8f0;
+}
+
+.mq-rejection-box {
+  margin-top: 8px;
+  padding: 9px 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  font-size: 12px;
+  color: #991b1b;
+}
+
+/* DOSSIER MODAL & INSPECTION SHEETS */
+.mq-dossier-modal {
+  max-width: 980px;
+}
+
+.mq-dossier-modal .modal-body {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.mq-dossier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.mq-dossier-card {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+}
+
+.mq-dossier-card h4 {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 10px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mq-status-update-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 14px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+
+.mq-status-update-bar select {
+  flex: 1;
+  min-width: 210px;
+}
+
+.mq-status-update-bar input {
+  flex: 1.3;
+  min-width: 200px;
+}
+
+.mq-inspection-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-bottom: 14px;
+}
+
+.mq-inspection-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mq-comp-row {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mq-comp-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mq-comp-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mq-comp-custom-tag {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.mq-diff-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.mq-comp-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mq-state-pill {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mq-state-pill:hover {
+  border-color: #64748b;
+  color: #0f172a;
+}
+
+.mq-state-pill.is-active[data-state="funciona"] {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #15803d;
+}
+
+.mq-state-pill.is-active[data-state="no_funciona"] {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #b91c1c;
+}
+
+.mq-state-pill.is-active[data-state="con_fallas"] {
+  background: #fef3c7;
+  border-color: #d97706;
+  color: #b45309;
+}
+
+.mq-state-pill.is-active[data-state="no_probado"] {
+  background: #e2e8f0;
+  border-color: #475569;
+  color: #0f172a;
+}
+
+.mq-state-pill.is-active[data-state="no_corresponde"] {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  border-style: dashed;
+  color: #475569;
+}
+
+.mq-comp-note-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mq-comp-note-input {
+  flex: 1;
+  padding: 6px 10px;
+  font-size: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #f8fafc;
+}
+
+.mq-custom-add-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.mq-custom-add-row input {
+  flex: 1;
+  min-width: 190px;
+}
+
+.mq-notes-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 720px) {
+  .mq-notes-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mq-notes-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+}
+
+.mq-notes-box.is-private {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.mq-timeline-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.mq-log-item {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mq-log-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.mq-log-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.mq-log-badge.is-status { background: #e0f2fe; color: #0369a1; }
+.mq-log-badge.is-client { background: #dcfce7; color: #15803d; }
+.mq-log-badge.is-tech { background: #fef3c7; color: #92400e; }
+
+.mq-log-msg {
+  font-size: 13px;
+  color: #0f172a;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 768px) {
+  .mq-status-tabs {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+  .mq-dossier-modal .modal-body {
+    max-height: 66vh;
+  }
+}
+
 
 

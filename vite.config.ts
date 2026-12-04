@@ -223,7 +223,7 @@ export default defineConfig(() => {
                   method,
                   headers: fetchHeaders,
                 };
-                if (payloadBody && (method === 'POST' || method === 'PUT' || method === 'PATCH')) {
+                if (payloadBody && (method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE')) {
                   fetchHeaders['Content-Type'] = 'application/json';
                   fetchOptions.body = typeof payloadBody === 'string' ? payloadBody : JSON.stringify(payloadBody);
                 }
@@ -416,7 +416,7 @@ export default defineConfig(() => {
             'reviews.js',
             'banner-nissa.jpg',
             'version.json',
-            'manual-quotes.json',
+            'githubQuotes.js',
           ];
           for (const file of runtimeFiles) {
             const src = pathMod.resolve(__dirname, file);

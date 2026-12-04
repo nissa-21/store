@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./admin.css">
-  <script src="./firebaseQuotes.js"></script>
+  <script src="./githubQuotes.js"></script>
 </head>
 <body>
 
@@ -279,9 +279,12 @@
           <div class="admin-sector-header">
             <div>
               <h1>Presupuestos a mano</h1>
-              <p>Creá un presupuesto personalizado, enviale el link al cliente y recibí su aceptación con sus datos y clave/PIN o patrón en tiempo real.</p>
+              <p>Creá un presupuesto personalizado, enviale el link al cliente y recibí su aceptación con sus datos, clave/PIN o patrón y seguimiento técnico vía GitHub.</p>
             </div>
             <div id="mq-header-actions" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-secondary btn-sm" id="mq-sync-btn" onclick="refreshManualQuotesFromGithub()">
+                🔄 Sincronizar
+              </button>
               <button type="button" class="btn btn-primary btn-sm" onclick="startNewManualQuote()">
                 ➕ Nuevo presupuesto
               </button>
@@ -1125,6 +1128,187 @@
       <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
         <span class="gallery-modal-hint" id="gallery-target-hint">🎯 Seleccionando para Portada</span>
         <button type="button" class="btn btn-secondary" onclick="closeImageGalleryModal()">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================
+       MODAL 12: EDITAR PRESUPUESTO MANUAL
+       ======================================================== -->
+  <div id="modal-quote-edit" class="modal-backdrop" style="display: none;">
+    <div class="modal-container modal-large">
+      <div class="modal-header">
+        <div>
+          <h2 id="eq-modal-title">✏️ Editar Presupuesto</h2>
+          <span class="modal-subtitle" id="eq-modal-subtitle">Modificá equipo, datos del cliente, importe o notas</span>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="closeEditManualQuoteModal()">✕</button>
+      </div>
+
+      <form id="eq-form" onsubmit="handleUpdateManualQuote(event)">
+        <input type="hidden" id="eq-id">
+        <div class="modal-body">
+          <div class="mq-grid-3">
+            <div class="form-group">
+              <label for="eq-category">Tipo de dispositivo <span class="req">*</span></label>
+              <select id="eq-category" required>
+                <option value="celulares">📱 Celulares</option>
+                <option value="notebooks">💻 Notebooks</option>
+                <option value="consolas_ps">🎮 Consolas PlayStation</option>
+                <option value="mandos">🕹️ Mandos y joysticks</option>
+                <option value="otros">🔧 Otros dispositivos</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="eq-brand">Marca</label>
+              <input type="text" id="eq-brand" placeholder="Ej: Apple, Sony, Lenovo">
+            </div>
+            <div class="form-group">
+              <label for="eq-model">Modelo <span class="req">*</span></label>
+              <input type="text" id="eq-model" required placeholder="Ej: PS5 Slim, iPhone 13">
+            </div>
+          </div>
+
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="eq-serial">Número de serie o IMEI</label>
+              <input type="text" id="eq-serial" placeholder="Ej: 356984102938471 o S/N">
+            </div>
+            <div class="form-group">
+              <label for="eq-reception">Estado de recepción</label>
+              <input type="text" id="eq-reception" placeholder="Ej: Ingresa apagado, módulo astillado">
+            </div>
+          </div>
+
+          <div class="mq-section-divider">Datos del cliente y contacto</div>
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="eq-client-first-name">Nombre</label>
+              <input type="text" id="eq-client-first-name" placeholder="Ej: Lucas">
+            </div>
+            <div class="form-group">
+              <label for="eq-client-last-name">Apellido</label>
+              <input type="text" id="eq-client-last-name" placeholder="Ej: Gómez">
+            </div>
+            <div class="form-group">
+              <label for="eq-client-dni">DNI</label>
+              <input type="text" id="eq-client-dni" placeholder="Ej: 38.456.789">
+            </div>
+            <div class="form-group">
+              <label for="eq-client-phone">Teléfono</label>
+              <input type="tel" id="eq-client-phone" placeholder="Ej: 11 5555-4444">
+            </div>
+            <div class="form-group">
+              <label for="eq-client-whatsapp">WhatsApp</label>
+              <input type="tel" id="eq-client-whatsapp" placeholder="Ej: 5491155554444">
+            </div>
+            <div class="form-group">
+              <label for="eq-client-email">Correo electrónico</label>
+              <input type="email" id="eq-client-email" placeholder="Ej: lucas@correo.com">
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="eq-client-address">Dirección (opcional)</label>
+            <input type="text" id="eq-client-address" placeholder="Opcional — calle y altura">
+          </div>
+
+          <div class="mq-section-divider">Detalle técnico y valores</div>
+          <div class="form-group">
+            <label for="eq-work">Reparación solicitada <span class="req">*</span></label>
+            <input type="text" id="eq-work" required placeholder="Ej: Cambio de módulo OLED + sellado">
+          </div>
+
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="eq-price">Precio de reparación <span class="req">*</span></label>
+              <input type="text" inputmode="decimal" id="eq-price" required placeholder="Ej: 95.000 o 95000">
+            </div>
+            <div class="form-group">
+              <label for="eq-currency">Moneda</label>
+              <select id="eq-currency">
+                <option value="ARS">Pesos ($ ARS)</option>
+                <option value="USD">Dólares (USD)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="eq-time">Tiempo estimado</label>
+              <input type="text" id="eq-time" placeholder="Ej: 24 a 48 hs">
+            </div>
+            <div class="form-group">
+              <label for="eq-warranty">Garantía</label>
+              <input type="text" id="eq-warranty" placeholder="Ej: 90 días de garantía">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="eq-diagnosis">Diagnóstico técnico</label>
+            <textarea id="eq-diagnosis" rows="2" placeholder="Detalle técnico de falla verificada..."></textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="eq-work-perform">Trabajo que se realizará</label>
+            <textarea id="eq-work-perform" rows="2" placeholder="Procedimiento técnico completo, repuestos y limpieza..."></textarea>
+          </div>
+
+          <div class="mq-grid-2">
+            <div class="form-group">
+              <label for="eq-notes-public">Observaciones para el cliente (públicas)</label>
+              <textarea id="eq-notes-public" rows="3" placeholder="Visible para el cliente en su link..."></textarea>
+            </div>
+            <div class="form-group">
+              <label for="eq-notes-private">🔒 Notas privadas del administrador (solo admin)</label>
+              <textarea id="eq-notes-private" rows="3" placeholder="Repuesto, proveedor, clave interna, observación privada..."></textarea>
+            </div>
+          </div>
+
+          <label class="mq-checkbox-box">
+            <input type="checkbox" id="eq-require-access">
+            <span>Solicitar clave, PIN o patrón de desbloqueo opcional al cliente al aceptar</span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeEditManualQuoteModal()">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="eq-submit-btn">💾 Guardar cambios</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ========================================================
+       MODAL 13: FICHA COMPLETA DE PRESUPUESTO, INSPECCIÓN Y NOTAS
+       ======================================================== -->
+  <div id="modal-quote-dossier" class="modal-backdrop" style="display: none;">
+    <div class="modal-container modal-large mq-dossier-modal">
+      <div class="modal-header">
+        <div>
+          <h2 id="dq-title">Ficha técnica</h2>
+          <span class="modal-subtitle" id="dq-subtitle">Seguimiento, control técnico e historial</span>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="closeQuoteDossierModal()">✕</button>
+      </div>
+
+      <div class="modal-tabs" id="dq-tabs">
+        <button type="button" class="modal-tab active" data-dq-tab="resumen" onclick="switchQuoteDossierTab('resumen')">
+          📋 Resumen y Cliente
+        </button>
+        <button type="button" class="modal-tab" data-dq-tab="ingreso" onclick="switchQuoteDossierTab('ingreso')">
+          📥 Ficha de Ingreso
+        </button>
+        <button type="button" class="modal-tab" data-dq-tab="entrega" onclick="switchQuoteDossierTab('entrega')">
+          📤 Ficha de Entrega
+        </button>
+        <button type="button" class="modal-tab" data-dq-tab="notas" onclick="switchQuoteDossierTab('notas')">
+          📝 Notas e Historial
+        </button>
+      </div>
+
+      <div class="modal-body" id="dq-body">
+        <!-- Renderizado dinámico por admin.js -->
+      </div>
+
+      <div class="modal-footer" id="dq-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeQuoteDossierModal()">Cerrar</button>
       </div>
     </div>
   </div>
