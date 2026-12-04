@@ -11,6 +11,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./style.css">
   <link rel="preload" as="script" href="./cotizador.js">
   <script>
@@ -44,7 +47,7 @@
     .is-quote-route section#presupuesto-cliente-section {
       display: block !important;
       min-height: 100vh;
-      background: #f8fafc;
+      background: #f4f4f6;
     }
   </style>
 </head>
@@ -72,18 +75,72 @@
   <!-- BANNER SUPERIOR DE BIENVENIDA (INICIO) -->
   <section class="welcome-banner-section" id="inicio">
     <div class="welcome-banner-card" id="welcome-banner">
-      <img src="./banner-nissa.jpg" alt="Servicio técnico NISSA - Reparación y desarme de iPhone 16 Pro Max en banco de trabajo profesional" class="welcome-banner-img" loading="eager" referrerPolicy="no-referrer" onerror="if (!this.dataset.retry) { this.dataset.retry = '1'; this.src = 'banner-nissa.jpg'; }">
+      <div class="welcome-media-stage">
+        <span class="tech-crosshair tc-tl" aria-hidden="true"></span>
+        <span class="tech-crosshair tc-tr" aria-hidden="true"></span>
+        <span class="tech-crosshair tc-bl" aria-hidden="true"></span>
+        <span class="tech-crosshair tc-br" aria-hidden="true"></span>
+        <img src="./banner-nissa.jpg" alt="Servicio técnico NISSA - Reparación y desarme de iPhone 16 Pro Max en banco de trabajo profesional" class="welcome-banner-img" loading="eager" referrerPolicy="no-referrer" onerror="if (!this.dataset.retry) { this.dataset.retry = '1'; this.src = 'banner-nissa.jpg'; }">
+        <div class="welcome-media-caption">
+          <span>Laboratorio NISSA</span>
+          <span aria-hidden="true">·</span>
+          <span>Hasta 90 días de garantía</span>
+        </div>
+      </div>
       <div class="welcome-banner-overlay">
         <div class="welcome-banner-container">
           <div class="welcome-badge">✦ BIENVENIDO A NISSA</div>
           <h1 class="welcome-banner-title">REPARAMOS TU EQUIPO</h1>
           <p class="welcome-banner-subtitle">Servicio técnico profesional de celulares, consolas, mandos y notebooks con hasta 90 días de garantía de laboratorio.</p>
+          <p class="welcome-slogan-line">Nissa — Tu tecnología en buenas manos</p>
           <div class="welcome-banner-actions">
             <a href="#cotizador" class="btn btn-banner-primary">Cotizar reparación ahora ➔</a>
             <a href="#productos" class="btn btn-banner-secondary">Explorar tienda online</a>
           </div>
         </div>
       </div>
+    </div>
+
+    <div class="nissa-lab-strip" aria-label="Especialidades técnicas NISSA">
+      <button type="button" class="nissa-lab-card" onclick="selectWidgetCategory('Celular'); document.getElementById('cotizador').scrollIntoView({behavior:'smooth'});">
+        <div class="nissa-lab-top">
+          <span class="nissa-lab-num">01</span>
+          <svg class="nissa-lab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 5h4M12 18.5h.01"/></svg>
+        </div>
+        <h2 class="nissa-lab-title">Celulares</h2>
+        <p class="nissa-lab-desc">Módulos OLED, baterías certificadas, pines de carga y tapas.</p>
+        <span class="nissa-lab-cta">Cotizar equipo →</span>
+      </button>
+
+      <button type="button" class="nissa-lab-card" onclick="selectWidgetCategory('Consola'); document.getElementById('cotizador').scrollIntoView({behavior:'smooth'});">
+        <div class="nissa-lab-top">
+          <span class="nissa-lab-num">02</span>
+          <svg class="nissa-lab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 8v8M12 8v8M16 10v4"/></svg>
+        </div>
+        <h2 class="nissa-lab-title">Consolas PlayStation</h2>
+        <p class="nissa-lab-desc">Mantenimiento térmico PS4/PS5, metal líquido y puertos HDMI.</p>
+        <span class="nissa-lab-cta">Cotizar consola →</span>
+      </button>
+
+      <button type="button" class="nissa-lab-card" onclick="selectWidgetCategory('Mando'); document.getElementById('cotizador').scrollIntoView({behavior:'smooth'});">
+        <div class="nissa-lab-top">
+          <span class="nissa-lab-num">03</span>
+          <svg class="nissa-lab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 12h4M8 10v4M15 11h.01M17 13h.01"/><rect x="2" y="6" width="20" height="12" rx="5"/></svg>
+        </div>
+        <h2 class="nissa-lab-title">Mandos y Joysticks</h2>
+        <p class="nissa-lab-desc">Analógicos magnéticos Hall Effect anti-drift y calibración precisa.</p>
+        <span class="nissa-lab-cta">Cotizar mando →</span>
+      </button>
+
+      <button type="button" class="nissa-lab-card" onclick="selectWidgetCategory('Computadora'); document.getElementById('cotizador').scrollIntoView({behavior:'smooth'});">
+        <div class="nissa-lab-top">
+          <span class="nissa-lab-num">04</span>
+          <svg class="nissa-lab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 19h20"/></svg>
+        </div>
+        <h2 class="nissa-lab-title">PC y Notebooks</h2>
+        <p class="nissa-lab-desc">Optimización SSD, pasta térmica de alto rendimiento y upgrades.</p>
+        <span class="nissa-lab-cta">Cotizar servicio →</span>
+      </button>
     </div>
   </section>
 
