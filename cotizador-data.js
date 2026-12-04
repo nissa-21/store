@@ -1,7 +1,7 @@
 // ========================================================
 // Tarifas y modelos exactos del presupuestador NISSA
 // Generado automáticamente desde el Panel de Administración NISSA
-// Fecha de actualización: 4/12/2026, 11:05:08
+// Fecha de actualización: 4/12/2026, 01:39:18
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
 
@@ -569,7 +569,7 @@ var PRECIOS_WIDGET = {
             {
               "id": "cel_ap_13pm_1",
               "name": "📱 Pantalla / Módulo",
-              "price": "220 USD",
+              "price": 300000,
               "note": "Módulo calidad Original sin mensaje de \"Pieza desconocida\""
             },
             {
