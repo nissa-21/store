@@ -1,0 +1,54 @@
+{
+  "id": "XZkBRLu",
+  "quoteNumber": "PRES-20261204-9265",
+  "deviceCategory": "celulares",
+  "deviceBrand": "Apple",
+  "deviceModel": "Iphone 13 Pro Max",
+  "deviceSerialOrImei": "",
+  "deviceReceptionState": "(No enciende) Modulo Roto, Bateria quemada, Bobina de carga inalambrica rota y flex de botón de encendido roto.",
+  "clientFirstName": "Vladimir",
+  "clientLastName": "Varela",
+  "clientName": "Vladimir Varela",
+  "clientDni": "",
+  "clientPhone": "",
+  "clientWhatsapp": "",
+  "clientEmail": "",
+  "clientAddress": "",
+  "repairTitle": "Cambio de módulo, Bateria, Botón de encendido",
+  "diagnosis": "Pantalla,  bateria, bobina, botón encendido.",
+  "workToPerform": "Pantalla,  bateria, bobina, botón encendido.",
+  "estimatedPrice": 380000,
+  "currency": "ARS",
+  "warrantyText": "30 días de garantía",
+  "estimatedTime": "1 dia",
+  "notesForClient": "Manipulado de mala manera.",
+  "requireDeviceAccess": true,
+  "status": "pendiente",
+  "clientResponse": "pending",
+  "statusHistory": [
+    {
+      "id": "mx921xd5-nlel1",
+      "status": "pendiente",
+      "label": "Presupuesto emitido",
+      "timestamp": "2026-12-04T14:04:31.912Z",
+      "actor": "admin"
+    }
+  ],
+  "clientSubmission": null,
+  "privateNotes": "",
+  "customComponents": [],
+  "hiddenDefaultComponents": [],
+  "inspectionEntry": null,
+  "inspectionDelivery": null,
+  "interventionHistory": [
+    {
+      "id": "mx921xd5-ixd96",
+      "message": "Presupuesto PRES-20261204-9265 creado (Celulares: Apple Iphone 13 Pro Max)",
+      "category": "edit",
+      "actor": "admin",
+      "timestamp": "2026-12-04T14:04:31.912Z"
+    }
+  ],
+  "createdAt": "2026-12-04T14:04:31.912Z",
+  "updatedAt": "2026-12-04T14:04:31.912Z"
+}
