@@ -3,16 +3,13 @@ let widgetCategory = null;
 let selectedBrand = '';
 let selectedModelObj = null;
 let selectedRepairId = '';
-let selectedRepairIds = [];
 let selectedConsoleId = '';
 let selectedConsoleServiceId = '';
-let selectedConsoleServiceIds = [];
 let selectedMandoId = '';
 let selectedMandoServiceId = '';
-let selectedMandoServiceIds = [];
 let selectedCompServiceId = '';
-let selectedCompServiceIds = [];
 let selectedWarrantyId = 'estandar';
+let extraRepairs = []; // [{ repairId: string, warrantyId: string, isChanging: boolean }]
 
 function getWarrantyAdjustments() {
   const custom = (typeof PRECIOS_WIDGET !== 'undefined' && PRECIOS_WIDGET && PRECIOS_WIDGET.warrantyAdjustments) || {};
@@ -96,6 +93,11 @@ function getDynamicWarranties() {
       extraLabel: duracionText
     };
   });
+}
+
+function getWarrantyObjById(wId) {
+  const list = getDynamicWarranties();
+  return list.find(w => w.id === wId) || list[1];
 }
 
 function getResolvedWarrantyDuration(repairObjs, wObj) {
@@ -233,42 +235,91 @@ function reFormatPrice(val) {
 }
 
 function getSelectedWarrantyObj() {
-  const list = getDynamicWarranties();
-  return list.find(w => w.id === selectedWarrantyId) || list[1];
+  return getWarrantyObjById(selectedWarrantyId);
 }
 
-function getSelectedRepairObjs() {
+function getAllDeviceRepairsRaw() {
   if (widgetCategory === 'Celular') {
-    const allReps = getFullRepairsForModel(selectedModelObj);
-    return selectedRepairIds
-      .map(id => allReps.find(r => r.id === id))
-      .filter(Boolean);
-  } else if (widgetCategory === 'Consola') {
+    return getFullRepairsForModel(selectedModelObj);
+  }
+  if (widgetCategory === 'Consola') {
     const cObj = (PRECIOS_WIDGET.consolas || []).find(c => c.id === selectedConsoleId);
-    if (cObj) {
-      return selectedConsoleServiceIds
-        .map(id => cObj.repairs.find(r => r.id === id))
-        .filter(Boolean);
-    }
-  } else if (widgetCategory === 'Mando') {
+    return cObj ? (cObj.repairs || []) : [];
+  }
+  if (widgetCategory === 'Mando') {
     const mObj = (PRECIOS_WIDGET.joysticks || []).find(j => j.id === selectedMandoId);
-    if (mObj) {
-      return selectedMandoServiceIds
-        .map(id => mObj.repairs.find(r => r.id === id))
-        .filter(Boolean);
-    }
-  } else if (widgetCategory === 'Computadora') {
-    const comps = PRECIOS_WIDGET.computadoras || [];
-    return selectedCompServiceIds
-      .map(id => comps.find(c => c.id === id))
-      .filter(Boolean);
+    return mObj ? (mObj.repairs || []) : [];
+  }
+  if (widgetCategory === 'Computadora') {
+    return PRECIOS_WIDGET.computadoras || [];
   }
   return [];
 }
 
+function getAllAvailableDeviceRepairs() {
+  return getAllDeviceRepairsRaw().filter(r => r && !r.isUnavailable && r.price !== 'NO REALIZAMOS');
+}
+
+function getPrimaryRepairId() {
+  if (widgetCategory === 'Celular') return selectedRepairId;
+  if (widgetCategory === 'Consola') return selectedConsoleServiceId;
+  if (widgetCategory === 'Mando') return selectedMandoServiceId;
+  if (widgetCategory === 'Computadora') return selectedCompServiceId;
+  return '';
+}
+
 function getSelectedRepairObj() {
-  const list = getSelectedRepairObjs();
-  return list.length > 0 ? list[0] : null;
+  const pId = getPrimaryRepairId();
+  if (!pId) return null;
+  return getAllDeviceRepairsRaw().find(r => r && r.id === pId) || null;
+}
+
+function getSelectedRepairEntries() {
+  const entries = [];
+  const primary = getSelectedRepairObj();
+  if (primary) {
+    entries.push({
+      repairObj: primary,
+      warrantyId: selectedWarrantyId,
+      isPrimary: true,
+      extraIndex: -1
+    });
+  }
+  const allRepairs = getAllAvailableDeviceRepairs();
+  extraRepairs.forEach((item, idx) => {
+    if (!item || !item.repairId || item.isChanging) return;
+    const found = allRepairs.find(r => r.id === item.repairId);
+    if (found) {
+      entries.push({
+        repairObj: found,
+        warrantyId: item.warrantyId || 'estandar',
+        isPrimary: false,
+        extraIndex: idx
+      });
+    }
+  });
+  return entries;
+}
+
+function getSelectedRepairObjs() {
+  return getSelectedRepairEntries().map(e => e.repairObj);
+}
+
+function getUsedRepairIds(excludeExtraIndex = -1) {
+  const used = new Set();
+  const pId = getPrimaryRepairId();
+  if (pId) used.add(pId);
+  extraRepairs.forEach((item, idx) => {
+    if (idx !== excludeExtraIndex && item && item.repairId) {
+      used.add(item.repairId);
+    }
+  });
+  return used;
+}
+
+function getAvailableExtraRepairs(excludeExtraIndex = -1) {
+  const used = getUsedRepairIds(excludeExtraIndex);
+  return getAllAvailableDeviceRepairs().filter(r => !used.has(r.id));
 }
 
 function getBaseRepairPrice() {
@@ -388,7 +439,6 @@ function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
     effectivePct = Number(adj[warrantyId] ?? (warrantyId === 'basic' ? -20 : warrantyId === 'ultra' ? 30 : 0));
   }
 
-  // Si un tier (estandar / ultra) tiene porcentaje global negativo en Admin, lo mostramos como descuento real sobre su precio normal
   let baseOriginalStr = applyPercentToRawPrice(rawPrice, effectivePct);
   let appliedDiscountPct = itemDiscountPct;
 
@@ -418,11 +468,12 @@ function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
   };
 }
 
-function computeCombinedWarrantyDetails(repairObjs, warrantyId) {
-  const list = Array.isArray(repairObjs) ? repairObjs : (repairObjs ? [repairObjs] : []);
-  const items = list.map(rep => ({
-    rep,
-    details: computeWarrantyPriceDetails(rep, warrantyId)
+function computeCombinedEntriesDetails(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  const items = list.map(entry => ({
+    ...entry,
+    rep: entry.repairObj,
+    details: computeWarrantyPriceDetails(entry.repairObj, entry.warrantyId)
   }));
 
   let origArs = 0;
@@ -515,35 +566,32 @@ function computeWarrantyPrice(rawPriceOrRepair, warrantyId) {
   return computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId).finalPrice;
 }
 
-function renderWarrantyCards() {
-  const container = document.getElementById('widget-garantias-grid');
-  if (!container) return;
-  const repairObjs = getSelectedRepairObjs();
-  if (repairObjs.length === 0) return;
-
-  const ultraGiftText = getResolvedUltraGiftText(repairObjs);
+function buildWarrantyCardsInto(container, repairObj, activeWarrantyId, onSelectWarranty) {
+  if (!container || !repairObj) return;
+  const ultraGiftText = getResolvedUltraGiftText([repairObj]);
 
   container.innerHTML = '';
   getDynamicWarranties().forEach(w => {
-    const isAct = w.id === selectedWarrantyId;
-    const combo = computeCombinedWarrantyDetails(repairObjs, w.id);
-    const finalPriceStr = combo.finalPrice;
-    const resolvedDuration = getResolvedWarrantyDuration(repairObjs, w);
+    const isAct = w.id === activeWarrantyId;
+    const details = computeWarrantyPriceDetails(repairObj, w.id);
+    const finalPriceStr = details.finalPrice;
+    const resolvedDuration = getResolvedWarrantyDuration([repairObj], w);
+
     const card = document.createElement('button');
     card.type = 'button';
     card.className = `re-garantia-btn ${isAct ? 'active' : ''}`;
     card.setAttribute('aria-pressed', isAct ? 'true' : 'false');
-    card.onclick = () => selectWarranty(w.id);
+    card.onclick = () => onSelectWarranty(w.id);
 
     let priceTagHtml = '';
-    if (!combo.isAllQuotes && finalPriceStr && finalPriceStr !== 'Consultar' && finalPriceStr !== 'NO REALIZAMOS') {
-      const oldRowHtml = combo.hasDiscount
+    if (!details.isQuote && finalPriceStr && finalPriceStr !== 'Consultar' && finalPriceStr !== 'NO REALIZAMOS') {
+      const oldRowHtml = details.hasDiscount
         ? `<div class="re-garantia-price-top">
-            <span class="re-garantia-price-old">${escapeWidgetHtml(combo.originalPrice)}</span>
-            ${combo.discountPercent > 0 ? `<span class="re-garantia-discount-badge">-${combo.discountPercent}%</span>` : ''}
+            <span class="re-garantia-price-old">${escapeWidgetHtml(details.originalPrice)}</span>
+            ${details.discountPercent > 0 ? `<span class="re-garantia-discount-badge">-${details.discountPercent}%</span>` : ''}
           </div>`
         : '';
-      priceTagHtml = `<div class="re-garantia-price-line${combo.hasDiscount ? ' has-discount' : ''}">
+      priceTagHtml = `<div class="re-garantia-price-line${details.hasDiscount ? ' has-discount' : ''}">
         ${oldRowHtml}
         <span class="re-garantia-price-val">${escapeWidgetHtml(finalPriceStr)}</span>
       </div>`;
@@ -569,6 +617,14 @@ function renderWarrantyCards() {
     `;
     container.appendChild(card);
   });
+}
+
+function renderWarrantyCards() {
+  const container = document.getElementById('widget-garantias-grid');
+  if (!container) return;
+  const repairObj = getSelectedRepairObj();
+  if (!repairObj) return;
+  buildWarrantyCardsInto(container, repairObj, selectedWarrantyId, selectWarranty);
 }
 
 function selectWarranty(wId) {
@@ -696,35 +752,26 @@ function updateSelectionTracker() {
     }
   }
 
-  const selectedReps = getSelectedRepairObjs();
-  if (selectedReps.length > 0) {
+  const entries = getSelectedRepairEntries();
+  entries.forEach((entry, idx) => {
+    const iconMeta = getRepairIconAndCleanName(entry.repairObj.name, widgetCategory);
+    const wObj = getWarrantyObjById(entry.warrantyId);
+    const action = entry.isPrimary
+      ? (widgetCategory === 'Celular'
+          ? 'changePhoneRepair()'
+          : widgetCategory === 'Consola'
+            ? 'changeConsoleService()'
+            : widgetCategory === 'Mando'
+              ? 'changeMandoService()'
+              : 'changeCompService()')
+      : `removeExtraRepair(${entry.extraIndex})`;
+    const titleTip = entry.isPrimary ? 'Cambiar reparación' : 'Quitar reparación';
     pillsHtml += arrow;
-    selectedReps.forEach(rep => {
-      const iconMeta = getRepairIconAndCleanName(rep.name, widgetCategory);
-      const clickHandler = widgetCategory === 'Celular'
-        ? `selectPhoneRepair('${escapeWidgetHtml(rep.id)}')`
-        : widgetCategory === 'Consola'
-          ? `selectConsoleService('${escapeWidgetHtml(rep.id)}')`
-          : widgetCategory === 'Mando'
-            ? `selectMandoService('${escapeWidgetHtml(rep.id)}')`
-            : `selectCompService('${escapeWidgetHtml(rep.id)}')`;
-      pillsHtml += `<button type="button" onclick="${clickHandler}" title="Quitar reparación" style="display:inline-flex;align-items:center;gap:5px;background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;padding:4px 9px;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.05);transition:all 0.15s;">
-        <span>${iconMeta.emoji} ${escapeWidgetHtml(iconMeta.cleanName)}</span>
-        <span style="font-size:10px;color:#22c55e;font-weight:900;">✕</span>
-      </button>`;
-    });
-
-    const wObj = getSelectedWarrantyObj();
-    const resolvedDuration = getResolvedWarrantyDuration(selectedReps, wObj);
-    const warrantyPillLabel = wObj.id === 'basic'
-      ? (selectedReps.length === 1 && selectedReps[0]?.timeBasic && String(selectedReps[0].timeBasic).trim() ? `⚡ ${resolvedDuration}` : `⚡ ${wObj.name}`)
-      : `🛡️ ${wObj.name} (${resolvedDuration})`;
-    pillsHtml += arrow;
-    pillsHtml += `<button type="button" onclick="focusWarrantySection()" title="Cambiar garantía" style="display:inline-flex;align-items:center;gap:6px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;padding:4px 10px;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.05);transition:all 0.15s;">
-      <span>${escapeWidgetHtml(warrantyPillLabel)}</span>
-      <span style="font-size:10px;color:#d97706;font-weight:900;">✎</span>
+    pillsHtml += `<button type="button" onclick="${action}" title="${titleTip}" style="display:inline-flex;align-items:center;gap:5px;background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;padding:4px 9px;border-radius:20px;font-size:11px;font-weight:700;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,0.05);transition:all 0.15s;">
+      <span>${entries.length > 1 ? `#${idx + 1} ` : ''}${iconMeta.emoji} ${escapeWidgetHtml(iconMeta.cleanName)} · ${escapeWidgetHtml(wObj.name)}</span>
+      <span style="font-size:10px;color:#22c55e;font-weight:900;">${entry.isPrimary ? '✎' : '✕'}</span>
     </button>`;
-  }
+  });
 
   container.innerHTML = pillsHtml;
   bar.style.display = 'flex';
@@ -734,16 +781,13 @@ function clearSelections() {
   selectedBrand = '';
   selectedModelObj = null;
   selectedRepairId = '';
-  selectedRepairIds = [];
   selectedConsoleId = '';
   selectedConsoleServiceId = '';
-  selectedConsoleServiceIds = [];
   selectedMandoId = '';
   selectedMandoServiceId = '';
-  selectedMandoServiceIds = [];
   selectedCompServiceId = '';
-  selectedCompServiceIds = [];
   selectedWarrantyId = 'estandar';
+  extraRepairs = [];
 
   safeSetValue('widget-model-search', '');
   safeSetValue('custom-brand', '');
@@ -852,6 +896,10 @@ function toggleTermsCheckbox(event) {
 function hideBudgetBox() {
   safeSetStyle('budget-summary-box', 'display', 'none');
   safeSetStyle('wrapper-garantia-selection', 'display', 'none');
+  safeSetStyle('extra-repairs-container', 'display', 'none');
+  safeSetStyle('wrapper-add-extra-repair', 'display', 'none');
+  const extraContainer = document.getElementById('extra-repairs-container');
+  if (extraContainer) extraContainer.innerHTML = '';
   const chk = document.getElementById('re-terms-checkbox');
   if (chk) chk.checked = true;
   handleTermsConsentChange();
@@ -876,7 +924,7 @@ function selectBrand(brand) {
   selectedBrand = brand;
   selectedModelObj = null;
   selectedRepairId = '';
-  selectedRepairIds = [];
+  extraRepairs = [];
   safeSetValue('widget-model-search', '');
   hideBudgetBox();
 
@@ -909,7 +957,7 @@ function changeBrand() {
   selectedBrand = '';
   selectedModelObj = null;
   selectedRepairId = '';
-  selectedRepairIds = [];
+  extraRepairs = [];
   safeSetValue('widget-model-search', '');
   safeSetText('re-model-trigger-label', 'Elegir modelo de la lista...');
   safeSetStyle('re-model-bar-search', 'display', 'none');
@@ -1013,7 +1061,7 @@ function selectModel(modelObj) {
   }
 
   selectedRepairId = '';
-  selectedRepairIds = [];
+  extraRepairs = [];
   hideBudgetBox();
   safeSetStyle('re-phone-repair-selected-badge', 'display', 'none');
   safeSetStyle('widget-phone-repairs-grid', 'display', 'grid');
@@ -1025,7 +1073,7 @@ function selectModel(modelObj) {
 function changeModel() {
   selectedModelObj = null;
   selectedRepairId = '';
-  selectedRepairIds = [];
+  extraRepairs = [];
   safeSetValue('widget-model-search', '');
   safeSetText('re-model-trigger-label', 'Elegir modelo de la lista...');
   safeSetStyle('re-model-bar-search', 'display', 'none');
@@ -1071,6 +1119,8 @@ function advanceCustomPhone() {
     customBrand: brandVal || 'Otra marca',
     isCustom: true
   };
+  selectedRepairId = '';
+  extraRepairs = [];
 
   const displayName = `${brandVal || 'Otra marca'} ${modelVal ? '- ' + modelVal : ''}`;
   safeSetText('re-custom-selected-title', displayName);
@@ -1092,7 +1142,7 @@ function advanceCustomPhone() {
 function editCustomPhone() {
   selectedModelObj = null;
   selectedRepairId = '';
-  selectedRepairIds = [];
+  extraRepairs = [];
   hideBudgetBox();
   safeSetStyle('re-custom-phone-selected-badge', 'display', 'none');
   safeSetStyle('re-custom-inputs-box', 'display', 'block');
@@ -1120,14 +1170,11 @@ function getFullRepairsForModel(modelObj) {
 
 function buildCompactRepairCardInner(item, isSelected, categoryName) {
   const iconMeta = getRepairIconAndCleanName(item.name, categoryName);
-  const priceStr = computeWarrantyPrice(item, selectedWarrantyId) || computeWarrantyPrice(item, 'estandar') || 'Consultar';
-  const isQuotePrice = !priceStr || priceStr === 'Consultar' || priceStr === 'A confirmar';
   return `
     ${isSelected ? '<span class="re-card-check" aria-hidden="true">✓</span>' : ''}
     <div class="re-repair-icon-bg" aria-hidden="true">${iconMeta.emoji}</div>
     <div class="re-repair-card-meta">
       <span class="re-repair-btn-text">${escapeWidgetHtml(iconMeta.cleanName)}</span>
-      ${!isQuotePrice ? `<span class="re-repair-mini-price">${escapeWidgetHtml(priceStr)}</span>` : ''}
     </div>
   `;
 }
@@ -1152,7 +1199,7 @@ function populatePhoneRepairs() {
           <span class="re-repair-unavail-pill">${escapeWidgetHtml(rep.note || 'NO REALIZAMOS')}</span>
         </div>`;
     } else {
-      const isSel = selectedRepairIds.includes(rep.id);
+      const isSel = selectedRepairId === rep.id;
       btn.className = isSel ? 're-repair-btn active' : 're-repair-btn';
       btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
       btn.innerHTML = buildCompactRepairCardInner(rep, isSel, 'Celular');
@@ -1163,33 +1210,25 @@ function populatePhoneRepairs() {
 }
 
 function selectPhoneRepair(repairId) {
-  const idx = selectedRepairIds.indexOf(repairId);
-  if (idx >= 0) {
-    selectedRepairIds.splice(idx, 1);
-  } else {
-    selectedRepairIds.push(repairId);
-  }
-  selectedRepairId = selectedRepairIds[0] || '';
+  selectedRepairId = repairId;
+  // Si esta reparación estaba agregada más adelante como adicional, la evitamos duplicar
+  extraRepairs = extraRepairs.filter(ex => ex.repairId !== repairId);
 
-  safeSetStyle('re-phone-repair-selected-badge', 'display', 'none');
-  safeSetStyle('widget-phone-repairs-grid', 'display', 'grid');
+  const repObj = getSelectedRepairObj();
+  if (!repObj) return;
+  const iconMeta = getRepairIconAndCleanName(repObj.name, 'Celular');
+
+  safeSetText('re-selected-phone-repair-name', `${iconMeta.emoji} ${iconMeta.cleanName}`);
+  safeSetText('re-selected-phone-repair-note', repObj.note || 'Reparación seleccionada');
+  safeSetStyle('re-phone-repair-selected-badge', 'display', 'flex');
+  safeSetStyle('widget-phone-repairs-grid', 'display', 'none');
   safeSetStyle('wrapper-phone-repairs-section', 'display', 'block');
 
-  populatePhoneRepairs();
-
-  if (selectedRepairIds.length > 0) {
-    safeSetStyle('wrapper-garantia-selection', 'display', 'block');
-    renderWarrantyCards();
-    calculateAndShowWidgetBudget();
-  } else {
-    hideBudgetBox();
-  }
-  updateSelectionTracker();
+  onPrimaryRepairCompleted();
 }
 
 function changePhoneRepair() {
   selectedRepairId = '';
-  selectedRepairIds = [];
   hideBudgetBox();
   safeSetStyle('re-phone-repair-selected-badge', 'display', 'none');
   safeSetStyle('widget-phone-repairs-grid', 'display', 'grid');
@@ -1217,7 +1256,7 @@ function populateConsoles() {
 function selectConsole(cId) {
   selectedConsoleId = cId;
   selectedConsoleServiceId = '';
-  selectedConsoleServiceIds = [];
+  extraRepairs = [];
   hideBudgetBox();
   safeSetStyle('wrapper-console-selection', 'display', 'none');
   safeSetStyle('re-console-service-selected-badge', 'display', 'none');
@@ -1230,7 +1269,7 @@ function selectConsole(cId) {
 function changeConsole() {
   selectedConsoleId = '';
   selectedConsoleServiceId = '';
-  selectedConsoleServiceIds = [];
+  extraRepairs = [];
   hideBudgetBox();
   safeSetStyle('wrapper-console-selection', 'display', 'block');
   safeSetStyle('re-console-service-selected-badge', 'display', 'none');
@@ -1250,7 +1289,7 @@ function populateConsoleServices() {
   cObj.repairs.forEach(serv => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    const isSel = selectedConsoleServiceIds.includes(serv.id);
+    const isSel = selectedConsoleServiceId === serv.id;
     btn.className = isSel ? 're-repair-btn active' : 're-repair-btn';
     btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
     btn.innerHTML = buildCompactRepairCardInner(serv, isSel, 'Consola');
@@ -1260,33 +1299,24 @@ function populateConsoleServices() {
 }
 
 function selectConsoleService(sId) {
-  const idx = selectedConsoleServiceIds.indexOf(sId);
-  if (idx >= 0) {
-    selectedConsoleServiceIds.splice(idx, 1);
-  } else {
-    selectedConsoleServiceIds.push(sId);
-  }
-  selectedConsoleServiceId = selectedConsoleServiceIds[0] || '';
+  selectedConsoleServiceId = sId;
+  extraRepairs = extraRepairs.filter(ex => ex.repairId !== sId);
 
-  safeSetStyle('re-console-service-selected-badge', 'display', 'none');
-  safeSetStyle('console-services-list', 'display', 'grid');
+  const servObj = getSelectedRepairObj();
+  if (!servObj) return;
+  const iconMeta = getRepairIconAndCleanName(servObj.name, 'Consola');
+
+  safeSetText('re-selected-console-service-name', `${iconMeta.emoji} ${iconMeta.cleanName}`);
+  safeSetText('re-selected-console-service-note', servObj.note || 'Servicio seleccionado');
+  safeSetStyle('re-console-service-selected-badge', 'display', 'flex');
+  safeSetStyle('console-services-list', 'display', 'none');
   safeSetStyle('wrapper-console-services', 'display', 'block');
 
-  populateConsoleServices();
-
-  if (selectedConsoleServiceIds.length > 0) {
-    safeSetStyle('wrapper-garantia-selection', 'display', 'block');
-    renderWarrantyCards();
-    calculateAndShowWidgetBudget();
-  } else {
-    hideBudgetBox();
-  }
-  updateSelectionTracker();
+  onPrimaryRepairCompleted();
 }
 
 function changeConsoleService() {
   selectedConsoleServiceId = '';
-  selectedConsoleServiceIds = [];
   hideBudgetBox();
   safeSetStyle('re-console-service-selected-badge', 'display', 'none');
   safeSetStyle('console-services-list', 'display', 'grid');
@@ -1314,7 +1344,7 @@ function populateMandos() {
 function selectMando(mId) {
   selectedMandoId = mId;
   selectedMandoServiceId = '';
-  selectedMandoServiceIds = [];
+  extraRepairs = [];
   hideBudgetBox();
   safeSetStyle('wrapper-mando-selection', 'display', 'none');
   safeSetStyle('re-mando-service-selected-badge', 'display', 'none');
@@ -1327,7 +1357,7 @@ function selectMando(mId) {
 function changeMando() {
   selectedMandoId = '';
   selectedMandoServiceId = '';
-  selectedMandoServiceIds = [];
+  extraRepairs = [];
   hideBudgetBox();
   safeSetStyle('wrapper-mando-selection', 'display', 'block');
   safeSetStyle('re-mando-service-selected-badge', 'display', 'none');
@@ -1347,7 +1377,7 @@ function populateMandoServices() {
   mObj.repairs.forEach(serv => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    const isSel = selectedMandoServiceIds.includes(serv.id);
+    const isSel = selectedMandoServiceId === serv.id;
     btn.className = isSel ? 're-repair-btn active' : 're-repair-btn';
     btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
     btn.innerHTML = buildCompactRepairCardInner(serv, isSel, 'Mando');
@@ -1357,33 +1387,24 @@ function populateMandoServices() {
 }
 
 function selectMandoService(sId) {
-  const idx = selectedMandoServiceIds.indexOf(sId);
-  if (idx >= 0) {
-    selectedMandoServiceIds.splice(idx, 1);
-  } else {
-    selectedMandoServiceIds.push(sId);
-  }
-  selectedMandoServiceId = selectedMandoServiceIds[0] || '';
+  selectedMandoServiceId = sId;
+  extraRepairs = extraRepairs.filter(ex => ex.repairId !== sId);
 
-  safeSetStyle('re-mando-service-selected-badge', 'display', 'none');
-  safeSetStyle('controller-services-list', 'display', 'grid');
+  const servObj = getSelectedRepairObj();
+  if (!servObj) return;
+  const iconMeta = getRepairIconAndCleanName(servObj.name, 'Mando');
+
+  safeSetText('re-selected-mando-service-name', `${iconMeta.emoji} ${iconMeta.cleanName}`);
+  safeSetText('re-selected-mando-service-note', servObj.note || 'Servicio de mando seleccionado');
+  safeSetStyle('re-mando-service-selected-badge', 'display', 'flex');
+  safeSetStyle('controller-services-list', 'display', 'none');
   safeSetStyle('wrapper-controller-services', 'display', 'block');
 
-  populateMandoServices();
-
-  if (selectedMandoServiceIds.length > 0) {
-    safeSetStyle('wrapper-garantia-selection', 'display', 'block');
-    renderWarrantyCards();
-    calculateAndShowWidgetBudget();
-  } else {
-    hideBudgetBox();
-  }
-  updateSelectionTracker();
+  onPrimaryRepairCompleted();
 }
 
 function changeMandoService() {
   selectedMandoServiceId = '';
-  selectedMandoServiceIds = [];
   hideBudgetBox();
   safeSetStyle('re-mando-service-selected-badge', 'display', 'none');
   safeSetStyle('controller-services-list', 'display', 'grid');
@@ -1401,7 +1422,7 @@ function populateComputadoras() {
   (PRECIOS_WIDGET.computadoras || []).forEach(serv => {
     const btn = document.createElement('button');
     btn.type = 'button';
-    const isSel = selectedCompServiceIds.includes(serv.id);
+    const isSel = selectedCompServiceId === serv.id;
     btn.className = isSel ? 're-repair-btn active' : 're-repair-btn';
     btn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
     btn.innerHTML = buildCompactRepairCardInner(serv, isSel, 'Computadora');
@@ -1411,33 +1432,24 @@ function populateComputadoras() {
 }
 
 function selectCompService(sId) {
-  const idx = selectedCompServiceIds.indexOf(sId);
-  if (idx >= 0) {
-    selectedCompServiceIds.splice(idx, 1);
-  } else {
-    selectedCompServiceIds.push(sId);
-  }
-  selectedCompServiceId = selectedCompServiceIds[0] || '';
+  selectedCompServiceId = sId;
+  extraRepairs = extraRepairs.filter(ex => ex.repairId !== sId);
 
-  safeSetStyle('re-comp-service-selected-badge', 'display', 'none');
-  safeSetStyle('pc-services-grid', 'display', 'grid');
+  const servObj = getSelectedRepairObj();
+  if (!servObj) return;
+  const iconMeta = getRepairIconAndCleanName(servObj.name, 'Computadora');
+
+  safeSetText('re-selected-comp-service-name', `${iconMeta.emoji} ${iconMeta.cleanName}`);
+  safeSetText('re-selected-comp-service-note', servObj.note || 'Servicio seleccionado');
+  safeSetStyle('re-comp-service-selected-badge', 'display', 'flex');
+  safeSetStyle('pc-services-grid', 'display', 'none');
   safeSetStyle('wrapper-comp-services', 'display', 'block');
 
-  populateComputadoras();
-
-  if (selectedCompServiceIds.length > 0) {
-    safeSetStyle('wrapper-garantia-selection', 'display', 'block');
-    renderWarrantyCards();
-    calculateAndShowWidgetBudget();
-  } else {
-    hideBudgetBox();
-  }
-  updateSelectionTracker();
+  onPrimaryRepairCompleted();
 }
 
 function changeCompService() {
   selectedCompServiceId = '';
-  selectedCompServiceIds = [];
   hideBudgetBox();
   safeSetStyle('re-comp-service-selected-badge', 'display', 'none');
   safeSetStyle('pc-services-grid', 'display', 'grid');
@@ -1446,23 +1458,252 @@ function changeCompService() {
   updateSelectionTracker();
 }
 
+function onPrimaryRepairCompleted() {
+  safeSetStyle('wrapper-garantia-selection', 'display', 'block');
+  renderWarrantyCards();
+  renderExtraRepairsSection();
+  updateAddExtraRepairButton();
+  calculateAndShowWidgetBudget();
+  updateSelectionTracker();
+}
+
+// ============================================================
+// REPARACIONES ADICIONALES SECUENCIALES ("Agregar otra reparación")
+// ============================================================
+function startAddExtraRepair() {
+  if (!getSelectedRepairObj()) return;
+  const hasOpenPicker = extraRepairs.some(item => !item.repairId || item.isChanging);
+  if (hasOpenPicker) return;
+
+  const available = getAvailableExtraRepairs(-1);
+  if (available.length === 0) return;
+
+  extraRepairs.push({
+    repairId: '',
+    warrantyId: 'estandar',
+    isChanging: true
+  });
+
+  renderExtraRepairsSection();
+  updateAddExtraRepairButton();
+  updateSelectionTracker();
+
+  const newIdx = extraRepairs.length - 1;
+  const cardEl = document.getElementById(`re-extra-step-${newIdx}`);
+  if (cardEl && typeof cardEl.scrollIntoView === 'function') {
+    cardEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function selectExtraRepair(extraIdx, repairId) {
+  const item = extraRepairs[extraIdx];
+  if (!item) return;
+  item.repairId = repairId;
+  item.isChanging = false;
+  if (!item.warrantyId) item.warrantyId = 'estandar';
+
+  renderExtraRepairsSection();
+  updateAddExtraRepairButton();
+  calculateAndShowWidgetBudget();
+  updateSelectionTracker();
+}
+
+function changeExtraRepair(extraIdx) {
+  const item = extraRepairs[extraIdx];
+  if (!item) return;
+  item.isChanging = true;
+  item.repairId = '';
+
+  renderExtraRepairsSection();
+  updateAddExtraRepairButton();
+  calculateAndShowWidgetBudget();
+  updateSelectionTracker();
+}
+
+function selectExtraWarranty(extraIdx, warrantyId) {
+  const item = extraRepairs[extraIdx];
+  if (!item) return;
+  item.warrantyId = warrantyId;
+
+  renderExtraRepairsSection();
+  calculateAndShowWidgetBudget();
+  updateSelectionTracker();
+}
+
+function removeExtraRepair(extraIdx) {
+  if (extraIdx < 0 || extraIdx >= extraRepairs.length) return;
+  extraRepairs.splice(extraIdx, 1);
+
+  renderExtraRepairsSection();
+  updateAddExtraRepairButton();
+  calculateAndShowWidgetBudget();
+  updateSelectionTracker();
+}
+
+function renderExtraRepairsSection() {
+  const container = document.getElementById('extra-repairs-container');
+  if (!container) return;
+
+  if (!getSelectedRepairObj() || extraRepairs.length === 0) {
+    container.innerHTML = '';
+    container.style.display = 'none';
+    return;
+  }
+
+  container.innerHTML = '';
+  container.style.display = 'flex';
+
+  const allRepairs = getAllAvailableDeviceRepairs();
+
+  extraRepairs.forEach((item, idx) => {
+    const stepNumber = idx + 2;
+    const card = document.createElement('div');
+    card.className = 're-extra-step-card';
+    card.id = `re-extra-step-${idx}`;
+
+    const header = document.createElement('div');
+    header.className = 're-extra-step-header';
+    header.innerHTML = `
+      <span class="re-extra-step-title">
+        <span class="re-extra-step-num">Reparación ${stepNumber}</span>
+        <span>${item.repairId && !item.isChanging ? 'Reparación adicional' : 'Elegí otra reparación disponible'}</span>
+      </span>
+    `;
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 're-extra-remove-btn';
+    removeBtn.innerText = item.repairId && !item.isChanging ? '✕ Quitar' : '✕ Cancelar';
+    removeBtn.onclick = () => removeExtraRepair(idx);
+    header.appendChild(removeBtn);
+    card.appendChild(header);
+
+    const selectedRep = item.repairId ? allRepairs.find(r => r.id === item.repairId) : null;
+
+    if (!selectedRep || item.isChanging) {
+      const available = getAvailableExtraRepairs(idx);
+      const grid = document.createElement('div');
+      grid.className = widgetCategory === 'Celular' ? 're-grid-repairs' : 're-grid-services';
+      grid.id = `re-extra-repairs-grid-${idx}`;
+
+      if (available.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 're-dropdown-empty';
+        empty.innerText = 'Ya seleccionaste todas las reparaciones disponibles para este equipo.';
+        card.appendChild(empty);
+      } else {
+        available.forEach(rep => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 're-repair-btn';
+          btn.innerHTML = buildCompactRepairCardInner(rep, false, widgetCategory);
+          btn.onclick = () => selectExtraRepair(idx, rep.id);
+          grid.appendChild(btn);
+        });
+        card.appendChild(grid);
+      }
+    } else {
+      const iconMeta = getRepairIconAndCleanName(selectedRep.name, widgetCategory);
+      const badge = document.createElement('div');
+      badge.className = 're-selected-summary-badge';
+      badge.innerHTML = `
+        <div class="re-selected-summary-left">
+          <div class="re-selected-check-icon">✓</div>
+          <div class="re-selected-info-text">
+            <span class="re-selected-tag">Reparación ${stepNumber} seleccionada</span>
+            <h4 class="re-selected-name">${iconMeta.emoji} ${escapeWidgetHtml(iconMeta.cleanName)}</h4>
+            <span class="re-selected-sub">${escapeWidgetHtml(selectedRep.note || 'Reparación adicional')}</span>
+          </div>
+        </div>
+      `;
+      const changeBtn = document.createElement('button');
+      changeBtn.type = 'button';
+      changeBtn.className = 're-change-btn';
+      changeBtn.innerText = 'Cambiar';
+      changeBtn.onclick = () => changeExtraRepair(idx);
+      badge.appendChild(changeBtn);
+      card.appendChild(badge);
+
+      // Selector de garantía separado para esta reparación adicional
+      const warWrap = document.createElement('div');
+      warWrap.className = 're-sub-section';
+      warWrap.innerHTML = `
+        <div class="re-section-label" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+          <span>🛡️ Tiempo de Garantía para esta reparación:</span>
+        </div>
+      `;
+      const warGrid = document.createElement('div');
+      warGrid.className = 're-garantias-grid';
+      warGrid.id = `re-extra-garantias-grid-${idx}`;
+      buildWarrantyCardsInto(warGrid, selectedRep, item.warrantyId || 'estandar', (wId) => {
+        selectExtraWarranty(idx, wId);
+      });
+      warWrap.appendChild(warGrid);
+      card.appendChild(warWrap);
+    }
+
+    container.appendChild(card);
+  });
+}
+
+function updateAddExtraRepairButton() {
+  const wrap = document.getElementById('wrapper-add-extra-repair');
+  const promoEl = document.getElementById('re-add-extra-promo');
+  const stepTag = document.getElementById('primary-warranty-step-tag');
+  if (!wrap) return;
+
+  const primary = getSelectedRepairObj();
+  if (!primary) {
+    wrap.style.display = 'none';
+    if (stepTag) stepTag.style.display = 'inline-block';
+    return;
+  }
+
+  const hasOpenPicker = extraRepairs.some(item => !item.repairId || item.isChanging);
+  const available = getAvailableExtraRepairs(-1);
+
+  if (stepTag) {
+    stepTag.style.display = extraRepairs.length === 0 ? 'inline-block' : 'none';
+  }
+
+  if (hasOpenPicker || available.length === 0) {
+    wrap.style.display = 'none';
+    return;
+  }
+
+  const nextCount = getSelectedRepairEntries().length + 1;
+  const nextMultiPct = getMultiRepairDiscountPercent(nextCount);
+  if (promoEl) {
+    if (nextMultiPct > 0) {
+      promoEl.innerText = `-${nextMultiPct}% OFF acumulable`;
+      promoEl.style.display = 'inline-block';
+    } else {
+      promoEl.innerText = '';
+      promoEl.style.display = 'none';
+    }
+  }
+
+  wrap.style.display = 'flex';
+}
+
 function refreshVisibleRepairPrices() {
-  if (widgetCategory === 'Celular' && selectedModelObj) populatePhoneRepairs();
-  else if (widgetCategory === 'Consola' && selectedConsoleId) populateConsoleServices();
-  else if (widgetCategory === 'Mando' && selectedMandoId) populateMandoServices();
-  else if (widgetCategory === 'Computadora') populateComputadoras();
+  if (getSelectedRepairObj()) {
+    renderWarrantyCards();
+    renderExtraRepairsSection();
+    updateAddExtraRepairButton();
+  }
 }
 
 // Calculate Budget
 function calculateAndShowWidgetBudget() {
-  const repairObjs = getSelectedRepairObjs();
+  const entries = getSelectedRepairEntries();
   const box = document.getElementById('budget-summary-box');
 
-  if (!repairObjs.length || !box) {
+  if (!entries.length || !box) {
     if (box) box.style.display = 'none';
     return;
   }
 
+  const repairObjs = entries.map(e => e.repairObj);
   let sTitle = '';
   let sDesc = '';
   let sBadge = '';
@@ -1485,7 +1726,7 @@ function calculateAndShowWidgetBudget() {
       sDesc = repairObjs[0].note || 'Reparación profesional en nuestro laboratorio con repuestos de alta calidad y garantía oficial.';
     } else {
       sTitle = `${repairObjs.length} reparaciones para ${cBrand} ${cModel}`;
-      sDesc = 'Detalle individual de cada reparación seleccionada y total combinado.';
+      sDesc = 'Detalle individual de cada reparación, su garantía elegida y total combinado.';
     }
   } else if (widgetCategory === 'Consola') {
     const cObj = (PRECIOS_WIDGET.consolas || []).find(c => c.id === selectedConsoleId);
@@ -1496,7 +1737,7 @@ function calculateAndShowWidgetBudget() {
       sDesc = repairObjs[0].note || 'Servicio técnico especializado para consolas PlayStation con pasta térmica y pads de alta conductividad.';
     } else {
       sTitle = `${repairObjs.length} servicios para ${cName}`;
-      sDesc = 'Detalle individual de cada servicio seleccionado y total combinado.';
+      sDesc = 'Detalle individual de cada servicio, su garantía elegida y total combinado.';
     }
   } else if (widgetCategory === 'Mando') {
     const mObj = (PRECIOS_WIDGET.joysticks || []).find(j => j.id === selectedMandoId);
@@ -1507,7 +1748,7 @@ function calculateAndShowWidgetBudget() {
       sDesc = 'Reparación y calibración con componentes testeados de precisión para eliminar drift.';
     } else {
       sTitle = `${repairObjs.length} servicios para ${mName}`;
-      sDesc = 'Detalle individual de cada servicio seleccionado y total combinado.';
+      sDesc = 'Detalle individual de cada servicio, su garantía elegida y total combinado.';
     }
   } else if (widgetCategory === 'Computadora') {
     sBadge = 'PC / Notebook';
@@ -1516,14 +1757,11 @@ function calculateAndShowWidgetBudget() {
       sDesc = repairObjs[0].note || 'Servicio técnico profesional y ampliación de componentes para notebooks y computadoras.';
     } else {
       sTitle = `${repairObjs.length} servicios para PC / Notebook`;
-      sDesc = 'Detalle individual de cada servicio seleccionado y total combinado.';
+      sDesc = 'Detalle individual de cada servicio, su garantía elegida y total combinado.';
     }
   }
 
-  const wObj = getSelectedWarrantyObj();
-  const resolvedDuration = getResolvedWarrantyDuration(repairObjs, wObj);
-  const ultraGiftText = wObj.id === 'ultra' ? getResolvedUltraGiftText(repairObjs) : '';
-  const combo = computeCombinedWarrantyDetails(repairObjs, wObj.id);
+  const combo = computeCombinedEntriesDetails(entries);
   const sPrice = combo.finalPrice;
   const isQuote = combo.isAllQuotes || !sPrice || sPrice === 'Consultar' || sPrice === 'A confirmar';
 
@@ -1531,12 +1769,14 @@ function calculateAndShowWidgetBudget() {
   safeSetText('summary-desc', sDesc);
   safeSetText('summary-badge', sBadge);
 
-  // Desglose individual por cada reparación + fila de descuento multi-reparación
+  // Desglose individual por cada reparación + garantía elegida + fila de descuento multi-reparación
   const breakdownEl = document.getElementById('summary-repairs-breakdown');
   if (breakdownEl) {
     let listHtml = '';
     combo.items.forEach(item => {
       const iconMeta = getRepairIconAndCleanName(item.rep.name, widgetCategory);
+      const wObj = getWarrantyObjById(item.warrantyId);
+      const wDur = getResolvedWarrantyDuration([item.rep], wObj);
       const d = item.details;
       const indOldHtml = d.hasDiscount
         ? `<span class="re-breakdown-old">${escapeWidgetHtml(d.originalPrice)}</span>`
@@ -1544,7 +1784,10 @@ function calculateAndShowWidgetBudget() {
       const indPriceText = d.finalPrice || 'Consultar';
       listHtml += `
         <div class="re-summary-breakdown-item">
-          <span class="re-breakdown-name">${iconMeta.emoji} ${escapeWidgetHtml(iconMeta.cleanName)}</span>
+          <div class="re-breakdown-meta">
+            <span class="re-breakdown-name">${iconMeta.emoji} ${escapeWidgetHtml(iconMeta.cleanName)}</span>
+            <span class="re-breakdown-sub">${wObj.icon} ${escapeWidgetHtml(wObj.name)} (${escapeWidgetHtml(wDur)})</span>
+          </div>
           <span class="re-breakdown-price-wrap">
             ${indOldHtml}
             <strong class="re-breakdown-price">${escapeWidgetHtml(indPriceText)}</strong>
@@ -1556,7 +1799,7 @@ function calculateAndShowWidgetBudget() {
     if (combo.multiDiscountPct > 0 && combo.multiSavingText) {
       listHtml += `
         <div class="re-summary-discount-row">
-          <span>🎁 Descuento por ${repairObjs.length} reparaciones (-${combo.multiDiscountPct}%)</span>
+          <span>🎁 Descuento por ${entries.length} reparaciones (-${combo.multiDiscountPct}%)</span>
           <strong>${escapeWidgetHtml(combo.multiSavingText)}</strong>
         </div>
       `;
@@ -1584,27 +1827,36 @@ function calculateAndShowWidgetBudget() {
 
   safeSetText('summary-price', sPrice);
 
-  const badgeLabel = wObj.id === 'basic'
-    ? (repairObjs.length === 1 && repairObjs[0]?.timeBasic && String(repairObjs[0].timeBasic).trim() ? `⚡ ${wObj.name}: ${resolvedDuration}` : `⚡ ${wObj.name}`)
-    : `${wObj.icon} ${wObj.name}: ${resolvedDuration}`;
-  safeSetText('summary-warranty-badge', badgeLabel);
+  const primaryWObj = getSelectedWarrantyObj();
+  const primaryDuration = getResolvedWarrantyDuration([entries[0].repairObj], primaryWObj);
+  const ultraGiftText = entries.some(e => e.warrantyId === 'ultra')
+    ? getResolvedUltraGiftText(entries.filter(e => e.warrantyId === 'ultra').map(e => e.repairObj))
+    : '';
 
-  let subWarrantyText = `✓ ${resolvedDuration}`;
-  if (wObj.id === 'basic') {
-    subWarrantyText = `✓ ${resolvedDuration}`;
-  } else if (wObj.id === 'ultra') {
-    subWarrantyText = ultraGiftText
-      ? `✓ ${resolvedDuration} · ${ultraGiftText}`
-      : `✓ Cobertura ${resolvedDuration}`;
+  if (entries.length === 1) {
+    const badgeLabel = primaryWObj.id === 'basic'
+      ? (entries[0].repairObj?.timeBasic && String(entries[0].repairObj.timeBasic).trim() ? `⚡ ${primaryWObj.name}: ${primaryDuration}` : `⚡ ${primaryWObj.name}`)
+      : `${primaryWObj.icon} ${primaryWObj.name}: ${primaryDuration}`;
+    safeSetText('summary-warranty-badge', badgeLabel);
+
+    let subWarrantyText = `✓ ${primaryDuration}`;
+    if (primaryWObj.id === 'ultra') {
+      subWarrantyText = ultraGiftText
+        ? `✓ ${primaryDuration} · ${ultraGiftText}`
+        : `✓ Cobertura ${primaryDuration}`;
+    } else if (primaryWObj.id !== 'basic') {
+      subWarrantyText = `✓ ${primaryDuration} incluida`;
+    }
+    safeSetText('summary-warranty-sub', subWarrantyText);
   } else {
-    subWarrantyText = `✓ ${resolvedDuration} incluida`;
+    const uniqueNames = [...new Set(entries.map(e => getWarrantyObjById(e.warrantyId).name))];
+    safeSetText('summary-warranty-badge', `🛡️ Garantías: ${uniqueNames.join(' / ')}`);
+    safeSetText('summary-warranty-sub', ultraGiftText ? `✓ ${ultraGiftText}` : '✓ Garantía seleccionada por cada reparación');
   }
-  safeSetText('summary-warranty-sub', subWarrantyText);
 
   safeSetText('re-btn-text', isQuote ? 'Solicitar Presupuesto por WhatsApp' : 'Enviar Presupuesto por WhatsApp');
   box.style.display = 'flex';
   handleTermsConsentChange();
-  refreshVisibleRepairPrices();
 }
 
 function sendWidgetWhatsApp() {
@@ -1613,34 +1865,46 @@ function sendWidgetWhatsApp() {
     return;
   }
 
-  const repairObjs = getSelectedRepairObjs();
+  const entries = getSelectedRepairEntries();
+  if (!entries.length) return;
+
   const title = document.getElementById('summary-title')?.innerText || '';
   const badge = document.getElementById('summary-badge')?.innerText || '';
   const price = document.getElementById('summary-price')?.innerText || '';
-  const wObj = getSelectedWarrantyObj();
-  const combo = computeCombinedWarrantyDetails(repairObjs, wObj.id);
-  const resolvedDuration = getResolvedWarrantyDuration(repairObjs, wObj);
-  const ultraGiftText = wObj.id === 'ultra' ? getResolvedUltraGiftText(repairObjs) : '';
-  const warrantyWaText = wObj.id === 'basic'
-    ? (repairObjs.length === 1 && repairObjs[0]?.timeBasic && String(repairObjs[0].timeBasic).trim() ? `${wObj.name} (${resolvedDuration})` : wObj.name)
-    : `${wObj.name} (${resolvedDuration})`;
+  const combo = computeCombinedEntriesDetails(entries);
+
+  const ultraGiftText = entries.some(e => e.warrantyId === 'ultra')
+    ? getResolvedUltraGiftText(entries.filter(e => e.warrantyId === 'ultra').map(e => e.repairObj))
+    : '';
 
   let text = `¡Hola NISSA! 👋 Armé este presupuesto desde el cotizador de la tienda:\n\n`;
   text += `⚙️ *Categoría:* ${widgetCategory}\n`;
   text += `📋 *Equipo:* ${badge}\n`;
+
   if (combo.items.length > 1) {
     text += `🔧 *Reparaciones elegidas:*\n`;
-    combo.items.forEach(item => {
+    combo.items.forEach((item, idx) => {
       const iconMeta = getRepairIconAndCleanName(item.rep.name, widgetCategory);
-      text += `   • ${iconMeta.cleanName}: ${item.details.finalPrice || 'Consultar'}\n`;
+      const wObj = getWarrantyObjById(item.warrantyId);
+      const wDur = getResolvedWarrantyDuration([item.rep], wObj);
+      const wTxt = wObj.id === 'basic'
+        ? (item.rep?.timeBasic && String(item.rep.timeBasic).trim() ? `${wObj.name} (${wDur})` : wObj.name)
+        : `${wObj.name} (${wDur})`;
+      text += `   ${idx + 1}. ${iconMeta.cleanName}: ${item.details.finalPrice || 'Consultar'} — Garantía: ${wTxt}\n`;
     });
     if (combo.multiDiscountPct > 0 && combo.multiSavingText) {
       text += `🎁 *Descuento por ${combo.items.length} reparaciones (-${combo.multiDiscountPct}%):* ${combo.multiSavingText}\n`;
     }
   } else {
+    const wObj = getWarrantyObjById(entries[0].warrantyId);
+    const wDur = getResolvedWarrantyDuration([entries[0].repairObj], wObj);
+    const warrantyWaText = wObj.id === 'basic'
+      ? (entries[0].repairObj?.timeBasic && String(entries[0].repairObj.timeBasic).trim() ? `${wObj.name} (${wDur})` : wObj.name)
+      : `${wObj.name} (${wDur})`;
     text += `📦 *Servicio:* ${title}\n`;
+    text += `🛡️ *Garantía elegida:* ${warrantyWaText}\n`;
   }
-  text += `🛡️ *Garantía elegida:* ${warrantyWaText}\n`;
+
   if (ultraGiftText) {
     text += `📝 ${ultraGiftText}\n`;
   }
@@ -1697,9 +1961,10 @@ function refreshCotizadorWithFreshData() {
     populateComputadoras();
   }
 
-  const repairObjs = getSelectedRepairObjs();
-  if (repairObjs.length > 0) {
+  if (getSelectedRepairObj()) {
     renderWarrantyCards();
+    renderExtraRepairsSection();
+    updateAddExtraRepairButton();
     calculateAndShowWidgetBudget();
   }
 }
@@ -1731,6 +1996,11 @@ if (typeof window !== 'undefined') {
   window.changeCompService = changeCompService;
   window.selectWarranty = selectWarranty;
   window.focusWarrantySection = focusWarrantySection;
+  window.startAddExtraRepair = startAddExtraRepair;
+  window.selectExtraRepair = selectExtraRepair;
+  window.changeExtraRepair = changeExtraRepair;
+  window.selectExtraWarranty = selectExtraWarranty;
+  window.removeExtraRepair = removeExtraRepair;
   window.handleTermsConsentChange = handleTermsConsentChange;
   window.triggerTermsAttention = triggerTermsAttention;
   window.toggleTermsCheckbox = toggleTermsCheckbox;

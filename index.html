@@ -268,7 +268,7 @@
             </div>
 
             <div id="wrapper-phone-repairs-section" class="re-sub-section" style="display: none;">
-              <div class="re-section-label" id="phone-repairs-label">¿Qué reparación necesita tu equipo? <span class="re-multi-hint">Podés elegir una o más</span></div>
+              <div class="re-section-label" id="phone-repairs-label">¿Qué reparación necesita tu equipo?</div>
               <!-- TARJETA COMPACTA DE REPARACIÓN SELECCIONADA -->
               <div id="re-phone-repair-selected-badge" class="re-selected-summary-badge" style="display: none;">
                 <div class="re-selected-summary-left">
@@ -292,7 +292,7 @@
               <div class="re-grid-consoles" id="widget-consoles-grid"></div>
             </div>
             <div class="re-sub-section" id="wrapper-console-services" style="display: none;">
-              <div class="re-section-label" id="console-services-label">Servicios disponibles para tu consola <span class="re-multi-hint">Podés elegir uno o más</span></div>
+              <div class="re-section-label" id="console-services-label">Servicios disponibles para tu consola</div>
               <!-- TARJETA COMPACTA DE SERVICIO DE CONSOLA SELECCIONADO -->
               <div id="re-console-service-selected-badge" class="re-selected-summary-badge" style="display: none;">
                 <div class="re-selected-summary-left">
@@ -316,7 +316,7 @@
               <div class="re-grid-buttons" id="widget-controllers-grid"></div>
             </div>
             <div class="re-sub-section" id="wrapper-controller-services" style="display: none;">
-              <div class="re-section-label" id="mando-services-label">Servicios de reparación y calibración <span class="re-multi-hint">Podés elegir uno o más</span></div>
+              <div class="re-section-label" id="mando-services-label">Servicios de reparación y calibración</div>
               <!-- TARJETA COMPACTA DE SERVICIO DE MANDO SELECCIONADO -->
               <div id="re-mando-service-selected-badge" class="re-selected-summary-badge" style="display: none;">
                 <div class="re-selected-summary-left">
@@ -336,7 +336,7 @@
           <!-- SECCIÓN COMPUTADORAS -->
           <div id="section-computadora" class="re-device-section" style="display: none;">
             <div class="re-sub-section" id="wrapper-comp-services">
-              <div class="re-section-label" id="comp-services-label">Servicios para PC y Notebooks <span class="re-multi-hint">Podés elegir uno o más</span></div>
+              <div class="re-section-label" id="comp-services-label">Servicios para PC y Notebooks</div>
               <!-- TARJETA COMPACTA DE SERVICIO DE PC SELECCIONADO -->
               <div id="re-comp-service-selected-badge" class="re-selected-summary-badge" style="display: none;">
                 <div class="re-selected-summary-left">
@@ -353,13 +353,25 @@
             </div>
           </div>
 
-          <!-- ÚLTIMO PASO: SELECCIÓN DE TIEMPO DE GARANTÍA -->
+          <!-- SELECCIÓN DE TIEMPO DE GARANTÍA -->
           <div id="wrapper-garantia-selection" class="re-sub-section" style="display: none; margin-top: 14px;">
             <div class="re-section-label" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
               <span>🛡️ Tiempo de Garantía para tu reparación:</span>
-              <span style="font-size: 10px; font-weight: 800; background: #e0f2fe; color: #0284c7; padding: 2px 8px; border-radius: 6px; text-transform: uppercase;">Último paso</span>
+              <span id="primary-warranty-step-tag" style="font-size: 10px; font-weight: 800; background: #e0f2fe; color: #0284c7; padding: 2px 8px; border-radius: 6px; text-transform: uppercase;">Último paso</span>
             </div>
             <div class="re-garantias-grid" id="widget-garantias-grid"></div>
+          </div>
+
+          <!-- REPARACIONES ADICIONALES SECUENCIALES -->
+          <div id="extra-repairs-container" class="re-extra-repairs-container" style="display: none;"></div>
+
+          <!-- BOTÓN PARA AGREGAR OTRA REPARACIÓN -->
+          <div id="wrapper-add-extra-repair" class="re-add-extra-wrap" style="display: none;">
+            <button type="button" id="btn-add-extra-repair" class="re-btn-add-extra" onclick="startAddExtraRepair()">
+              <span class="re-add-extra-plus" aria-hidden="true">＋</span>
+              <span>Agregar otra reparación</span>
+              <span id="re-add-extra-promo" class="re-add-extra-promo" style="display: none;"></span>
+            </button>
           </div>
 
           <!-- CAJA DE RESUMEN DE PRESUPUESTO -->
