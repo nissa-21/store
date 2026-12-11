@@ -727,8 +727,23 @@ select {
   color: var(--ink);
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 4px;
+}
+
+.re-multi-hint {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 2px 8px;
+  border-radius: 980px;
 }
 
 #selection-history-bar {
@@ -1133,32 +1148,48 @@ select {
 
 .re-grid-repairs {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
-@media (min-width: 580px) {
+@media (min-width: 680px) {
   .re-grid-repairs {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
   }
 }
 
 .re-repair-btn {
+  position: relative;
   background-color: var(--bg);
   border: 1px solid var(--line);
   border-radius: 16px;
-  padding: 12px 14px;
+  padding: 12px 10px;
   cursor: pointer;
   transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), transform 0.2s var(--ease);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  text-align: left;
-  min-height: 60px;
+  justify-content: center;
+  gap: 7px;
+  text-align: center;
+  min-height: 90px;
   min-width: 0;
 }
 
-.re-repair-btn:hover {
+@media (min-width: 680px) {
+  .re-repair-btn {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 12px 14px;
+    gap: 10px;
+    min-height: 64px;
+  }
+}
+
+.re-repair-btn:hover:not(:disabled) {
   border-color: var(--ink);
   background-color: #ffffff;
   transform: translateY(-1px);
@@ -1170,11 +1201,35 @@ select {
   box-shadow: 0 0 0 2px var(--ink);
 }
 
+.re-repair-btn.is-unavailable {
+  border-color: #fca5a5;
+  background-color: #fef2f2;
+  cursor: not-allowed;
+  opacity: 0.9;
+}
+
+.re-card-check {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
 .re-repair-icon-bg {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   flex-shrink: 0;
-  border-radius: 11px;
+  border-radius: 10px;
   background-color: #ffffff;
   border: 1px solid var(--line);
   display: flex;
@@ -1184,44 +1239,89 @@ select {
   transition: background-color 0.2s, color 0.2s, border-color 0.2s;
 }
 
+.re-repair-icon-bg.is-unavailable {
+  background: #fee2e2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
 .re-repair-btn.active .re-repair-icon-bg {
   background-color: var(--red);
   border-color: var(--red);
   color: #ffffff;
 }
 
+.re-repair-card-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  width: 100%;
+}
+
+@media (min-width: 680px) {
+  .re-repair-card-meta {
+    align-items: flex-start;
+  }
+}
+
 .re-repair-btn-text {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink);
   text-transform: none;
   display: block;
-  line-height: 1.3;
+  line-height: 1.25;
   min-width: 0;
   word-break: break-word;
 }
 
-.re-grid-consoles {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
+.re-repair-mini-price {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
-@media (min-width: 480px) {
+.re-repair-btn.active .re-repair-mini-price {
+  color: var(--red);
+}
+
+.re-repair-unavail-pill {
+  font-size: 9px;
+  color: #b91c1c;
+  font-weight: 800;
+  background: #fecdd3;
+  padding: 2px 6px;
+  border-radius: 4px;
+  width: fit-content;
+}
+
+.re-grid-consoles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 580px) {
   .re-grid-consoles {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 }
 
 .re-grid-services {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 
-@media (min-width: 580px) {
+@media (min-width: 680px) {
   .re-grid-services {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
   }
 }
 
@@ -1293,8 +1393,8 @@ select {
 
 @media (max-width: 600px) {
   .re-garantias-grid {
-    grid-template-columns: 1fr;
-    gap: 10px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
   }
 }
 
@@ -1310,16 +1410,16 @@ select {
   text-align: left;
   transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), transform 0.2s var(--ease);
   gap: 6px;
-  min-height: 88px;
+  min-height: 92px;
   min-width: 0;
 }
 
 @media (max-width: 600px) {
   .re-garantia-btn {
-    padding: 13px 14px;
-    min-height: auto;
-    border-radius: 14px;
-    gap: 8px;
+    padding: 9px 7px;
+    min-height: 86px;
+    border-radius: 13px;
+    gap: 5px;
   }
 }
 
@@ -1349,18 +1449,20 @@ select {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  width: 100%;
 }
 
 .re-garantia-title {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--ink);
-  line-height: 1.2;
+  line-height: 1.18;
+  word-break: break-word;
 }
 
 @media (max-width: 600px) {
   .re-garantia-title {
-    font-size: 14px;
+    font-size: 11.5px;
   }
 }
 
@@ -1372,12 +1474,14 @@ select {
   font-size: 11px;
   font-weight: 500;
   color: var(--muted);
-  line-height: 1.25;
+  line-height: 1.22;
+  word-break: break-word;
 }
 
 @media (max-width: 600px) {
   .re-garantia-sub {
-    font-size: 12px;
+    font-size: 9.5px;
+    line-height: 1.2;
   }
 }
 
@@ -1415,25 +1519,61 @@ select {
 
 .re-garantia-price-line {
   display: flex;
-  align-items: baseline;
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 2px;
   margin-top: auto;
   border-top: 1px solid var(--line);
   padding-top: 6px;
   font-variant-numeric: tabular-nums;
+  width: 100%;
 }
 
 .re-garantia-btn.active .re-garantia-price-line {
   border-top-color: var(--line-strong);
 }
 
+.re-garantia-price-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+}
+
 .re-garantia-price-old {
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
   font-weight: 500;
   color: var(--subtle);
   text-decoration: line-through;
+  line-height: 1.1;
+}
+
+@media (max-width: 600px) {
+  .re-garantia-price-old {
+    font-size: 9.5px;
+  }
+}
+
+.re-garantia-discount-badge {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #ffffff;
+  background: var(--red);
+  padding: 1px 5px;
+  border-radius: 5px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .re-garantia-discount-badge {
+    font-size: 8.5px;
+    padding: 1px 4px;
+  }
 }
 
 .re-garantia-price-val {
@@ -1441,11 +1581,20 @@ select {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--ink);
+  line-height: 1.15;
+}
+
+.re-garantia-price-quote {
+  font-size: 11px;
+  color: #64748b;
 }
 
 @media (max-width: 600px) {
   .re-garantia-price-val {
-    font-size: 14.5px;
+    font-size: 11.5px;
+  }
+  .re-garantia-price-quote {
+    font-size: 10px;
   }
 }
 
@@ -1454,16 +1603,23 @@ select {
 }
 
 .re-garantia-gift-note {
-  margin-top: 3px;
-  font-size: 10.5px;
+  margin-top: 2px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--green);
   background: var(--green-soft);
   border: 1px solid var(--green-border);
-  border-radius: 8px;
-  padding: 3px 7px;
-  line-height: 1.25;
+  border-radius: 7px;
+  padding: 2px 6px;
+  line-height: 1.2;
   word-break: break-word;
+}
+
+@media (max-width: 600px) {
+  .re-garantia-gift-note {
+    font-size: 9px;
+    padding: 2px 5px;
+  }
 }
 
 .re-summary-container {
@@ -1564,6 +1720,74 @@ select {
   letter-spacing: 0.08em;
 }
 
+.re-summary-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 6px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.re-summary-breakdown-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.re-breakdown-name {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.re-breakdown-price-wrap {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.re-breakdown-old {
+  font-size: 11px;
+  color: var(--subtle);
+  text-decoration: line-through;
+}
+
+.re-breakdown-price {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.re-summary-discount-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px dashed var(--line-strong);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+
+.re-summary-price-old-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
 .re-summary-price-old {
   font-family: var(--font-mono);
   font-size: 13px;
@@ -1571,7 +1795,17 @@ select {
   color: var(--subtle);
   text-decoration: line-through;
   line-height: 1.1;
-  margin-top: 3px;
+}
+
+.re-summary-discount-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #ffffff;
+  background: var(--red);
+  padding: 2px 7px;
+  border-radius: 6px;
+  line-height: 1.2;
 }
 
 .re-summary-price {
@@ -4936,8 +5170,9 @@ footer {
     gap: 8px;
   }
 
-  .re-grid-repairs {
-    grid-template-columns: 1fr;
+  .re-grid-repairs,
+  .re-grid-services {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 

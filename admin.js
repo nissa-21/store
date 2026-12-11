@@ -2677,6 +2677,7 @@ function loadInitialCotizador() {
       showTerms: true,
       termsText: "Los valores informados son de referencia y están sujetos a revisión técnica final en el local.",
       warrantyAdjustments: { basic: -20, estandar: 0, ultra: 30 },
+      multiRepairDiscounts: { "2": 0, "3": 0, "4": 0 },
       celulares: [],
       consolas: [],
       joysticks: [],
@@ -2690,6 +2691,14 @@ function ensureWarrantyDefaults(cot) {
   if (!cot || typeof cot !== "object") return;
   if (!cot.warrantyAdjustments || typeof cot.warrantyAdjustments !== "object") {
     cot.warrantyAdjustments = { basic: -20, estandar: 0, ultra: 30 };
+  }
+  if (!cot.multiRepairDiscounts || typeof cot.multiRepairDiscounts !== "object") {
+    cot.multiRepairDiscounts = { "2": 0, "3": 0, "4": 0 };
+  } else {
+    ["2", "3", "4"].forEach(k => {
+      const n = Number(cot.multiRepairDiscounts[k]);
+      cot.multiRepairDiscounts[k] = (!isNaN(n) && n >= 0) ? Math.min(95, Math.round(n)) : 0;
+    });
   }
   if (!cot.warrantyLabels || typeof cot.warrantyLabels !== "object") {
     cot.warrantyLabels = {};
@@ -2959,6 +2968,19 @@ function getAdminWarrantyAdjustments() {
     basic: toNum(custom.basic, -20),
     estandar: toNum(custom.estandar, 0),
     ultra: toNum(custom.ultra, 30)
+  };
+}
+
+function getAdminMultiRepairDiscounts() {
+  const custom = (currentCotizador && currentCotizador.multiRepairDiscounts) || {};
+  const toPct = (v) => {
+    const n = Number(v);
+    return (!isNaN(n) && n > 0) ? Math.min(95, Math.round(n)) : 0;
+  };
+  return {
+    "2": toPct(custom["2"]),
+    "3": toPct(custom["3"]),
+    "4": toPct(custom["4"])
   };
 }
 
@@ -3995,6 +4017,67 @@ function updateWarrantyLabelInput(tierKey, prop, val) {
   saveCotizadorDraft();
 }
 
+function updateMultiRepairDiscountInput(countKey, val) {
+  if (!currentCotizador) return;
+  ensureWarrantyDefaults(currentCotizador);
+  const disc = getAdminMultiRepairDiscounts();
+  const n = Number(val);
+  const pct = (!isNaN(n) && n > 0) ? Math.min(95, Math.round(n)) : 0;
+  disc[String(countKey)] = pct;
+  currentCotizador.multiRepairDiscounts = disc;
+  const exEl = document.getElementById("multi-repair-live-example");
+  if (exEl) {
+    const calcTot = (cnt, p) => {
+      const base = cnt * 100000;
+      const fin = Math.round(base * (1 - p / 100));
+      return `$${fin.toLocaleString("es-AR")}${p > 0 ? ` (-${p}%)` : ""}`;
+    };
+    exEl.innerHTML = `Ejemplo por arreglos de <strong>$100.000 c/u</strong>: 2 arreglos: <strong>${calcTot(2, disc["2"])}</strong> · 3 arreglos: <strong>${calcTot(3, disc["3"])}</strong> · 4+ arreglos: <strong>${calcTot(4, disc["4"])}</strong>`;
+  }
+  saveCotizadorDraft();
+}
+
+function renderMultiRepairDiscountsBoxHtml() {
+  const disc = getAdminMultiRepairDiscounts();
+  const calcTot = (cnt, p) => {
+    const base = cnt * 100000;
+    const fin = Math.round(base * (1 - p / 100));
+    return `$${fin.toLocaleString("es-AR")}${p > 0 ? ` (-${p}%)` : ""}`;
+  };
+  return `
+    <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:14px; padding:16px; margin-top:18px; margin-bottom:18px;">
+      <h3 style="font-size:15px; font-weight:800; margin:0 0 6px 0; color:#0f172a;">🎁 Descuentos por Múltiples Reparaciones a la Vez</h3>
+      <p class="settings-help" style="margin-bottom:12px;">Si el cliente elige más de una reparación simultánea en el presupuestador, se aplica automáticamente este % de descuento sobre el total combinado (ej: <code>10</code> = 10% OFF). Poné <code>0</code> si no querés descuento para esa cantidad.</p>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:12px;">
+        <div style="background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:12px;">
+          <label for="set-multi-disc-2" style="font-size:12.5px; font-weight:800; display:block; margin-bottom:6px;">2 reparaciones juntas</label>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <input type="number" id="set-multi-disc-2" min="0" max="95" step="1" class="repair-inline-input" style="max-width:100px; font-weight:800;" value="${disc["2"]}" oninput="updateMultiRepairDiscountInput('2', this.value)" onchange="updateMultiRepairDiscountInput('2', this.value)">
+            <span style="font-weight:800; color:#475569;">% OFF</span>
+          </div>
+        </div>
+        <div style="background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:12px;">
+          <label for="set-multi-disc-3" style="font-size:12.5px; font-weight:800; display:block; margin-bottom:6px;">3 reparaciones juntas</label>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <input type="number" id="set-multi-disc-3" min="0" max="95" step="1" class="repair-inline-input" style="max-width:100px; font-weight:800;" value="${disc["3"]}" oninput="updateMultiRepairDiscountInput('3', this.value)" onchange="updateMultiRepairDiscountInput('3', this.value)">
+            <span style="font-weight:800; color:#475569;">% OFF</span>
+          </div>
+        </div>
+        <div style="background:#fff; border:1px solid #cbd5e1; border-radius:10px; padding:12px;">
+          <label for="set-multi-disc-4" style="font-size:12.5px; font-weight:800; display:block; margin-bottom:6px;">4 o más reparaciones</label>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <input type="number" id="set-multi-disc-4" min="0" max="95" step="1" class="repair-inline-input" style="max-width:100px; font-weight:800;" value="${disc["4"]}" oninput="updateMultiRepairDiscountInput('4', this.value)" onchange="updateMultiRepairDiscountInput('4', this.value)">
+            <span style="font-weight:800; color:#475569;">% OFF</span>
+          </div>
+        </div>
+      </div>
+      <div id="multi-repair-live-example" style="margin-top:12px; background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; border-radius:10px; padding:10px 12px; font-size:12.5px;">
+        Ejemplo por arreglos de <strong>$100.000 c/u</strong>: 2 arreglos: <strong>${calcTot(2, disc["2"])}</strong> · 3 arreglos: <strong>${calcTot(3, disc["3"])}</strong> · 4+ arreglos: <strong>${calcTot(4, disc["4"])}</strong>
+      </div>
+    </div>
+  `;
+}
+
 function renderGarantiasSettingsSection() {
   const container = document.getElementById("cotizador-content-area");
   if (!container || !currentCotizador) return;
@@ -4077,8 +4160,22 @@ function renderGarantiasSettingsSection() {
       <div id="garantias-live-example" style="background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; border-radius:10px; padding:12px 14px; font-size:13px;">
         Ejemplo sobre un arreglo de <strong>$100.000</strong>: ⚡ Sin garantía: <strong>${calcEx(adj.basic)}</strong> · 🛡️ 30 días: <strong>${calcEx(adj.estandar)}</strong> · 👑 90 días: <strong>${calcEx(adj.ultra)}</strong>
       </div>
+
+      ${renderMultiRepairDiscountsBoxHtml()}
     </div>
   `;
+}
+
+function saveMultiRepairDiscountsFromInputs() {
+  ensureWarrantyDefaults(currentCotizador);
+  const disc = getAdminMultiRepairDiscounts();
+  ["2", "3", "4"].forEach(k => {
+    const el = document.getElementById(`set-multi-disc-${k}`);
+    if (el && !isNaN(Number(el.value))) {
+      disc[k] = Math.min(95, Math.max(0, Math.round(Number(el.value))));
+    }
+  });
+  currentCotizador.multiRepairDiscounts = disc;
 }
 
 function saveWarrantyAdjustmentsSettings() {
@@ -4104,6 +4201,7 @@ function saveWarrantyAdjustmentsSettings() {
     else delete currentCotizador.warrantyLabels.ultra.giftText;
   }
 
+  saveMultiRepairDiscountsFromInputs();
   saveCotizadorDraft();
 }
 
@@ -4159,6 +4257,8 @@ function renderGeneralSettingsSection() {
         </div>
       </div>
 
+      ${renderMultiRepairDiscountsBoxHtml()}
+
       <div class="settings-group">
         <label for="set-cot-whatsapp">Número de WhatsApp receptor:</label>
         <input type="text" id="set-cot-whatsapp" class="repair-inline-input" value="${escapeHtml(currentCotizador.whatsapp || '5491136620653')}" oninput="updateGeneralSettingField('whatsapp', this.value)">
@@ -4207,6 +4307,7 @@ function saveGeneralSettings() {
   if (st) currentCotizador.showTerms = Boolean(st.checked);
   if (tt) currentCotizador.termsText = tt.value.trim();
 
+  saveMultiRepairDiscountsFromInputs();
   saveCotizadorDraft();
 }
 
@@ -6301,6 +6402,7 @@ window.syncDescFromTab3 = syncDescFromTab3;
 window.clearStoredToken = clearStoredToken;
 window.updateWarrantyPercentInput = updateWarrantyPercentInput;
 window.updateWarrantyLabelInput = updateWarrantyLabelInput;
+window.updateMultiRepairDiscountInput = updateMultiRepairDiscountInput;
 window.saveWarrantyAdjustmentsSettings = saveWarrantyAdjustmentsSettings;
 window.updateRepairPriceAndDiscount = updateRepairPriceAndDiscount;
 

@@ -19,14 +19,17 @@
       // Si la URL es de un presupuesto (/p/<id> o /presupuesto?id=<id>)
       var matchQuote = window.location.pathname.match(/\/(?:p|presupuesto)\/([a-zA-Z0-9_-]+)/i);
       if (matchQuote && matchQuote[1]) {
-        window.location.replace("/?q=" + encodeURIComponent(matchQuote[1]));
+        var qPrefix = window.location.pathname.slice(0, matchQuote.index) || "";
+        window.location.replace((qPrefix || "") + "/?q=" + encodeURIComponent(matchQuote[1]));
         return;
       }
       if (pathname.includes("presupuesto")) {
         var qSp = new URLSearchParams(search);
         var qId = qSp.get("q") || qSp.get("id");
         if (qId) {
-          window.location.replace("/?q=" + encodeURIComponent(qId));
+          var idxPres = window.location.pathname.toLowerCase().indexOf("/presupuesto");
+          var pPrefix = idxPres >= 0 ? window.location.pathname.slice(0, idxPres) : "";
+          window.location.replace((pPrefix || "") + "/?q=" + encodeURIComponent(qId));
           return;
         }
       }
@@ -34,13 +37,16 @@
       // Si la URL es de un producto (ej: /producto/1)
       var matchProd = window.location.pathname.match(/\/producto\/([a-zA-Z0-9_-]+)/i);
       if (matchProd && matchProd[1]) {
-        window.location.replace("/?producto=" + encodeURIComponent(matchProd[1]));
+        var prodPrefix = window.location.pathname.slice(0, matchProd.index) || "";
+        window.location.replace((prodPrefix || "") + "/?producto=" + encodeURIComponent(matchProd[1]));
         return;
       }
 
       // Si la URL es de administración (ej: /admin)
       if (pathname.includes("admin")) {
-        window.location.replace("/admin.html" + search + hash);
+        var idxAdm = window.location.pathname.toLowerCase().indexOf("/admin");
+        var admPrefix = idxAdm >= 0 ? window.location.pathname.slice(0, idxAdm) : "";
+        window.location.replace((admPrefix || "") + "/admin.html" + search + hash);
         return;
       }
 

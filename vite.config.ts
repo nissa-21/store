@@ -5,7 +5,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: '/',
+    base: './',
     build: {
       rollupOptions: {
         input: {
@@ -417,6 +417,7 @@ export default defineConfig(() => {
             'banner-nissa.jpg',
             'version.json',
             'githubQuotes.js',
+            'presupuestoPage.bundle.js',
           ];
           for (const file of runtimeFiles) {
             const src = pathMod.resolve(__dirname, file);

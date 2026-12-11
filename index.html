@@ -15,6 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./src/presupuesto.css">
   <link rel="preload" as="script" href="./cotizador.js">
   <script>
     if (typeof window.selectWidgetCategory !== 'function') {
@@ -267,7 +268,7 @@
             </div>
 
             <div id="wrapper-phone-repairs-section" class="re-sub-section" style="display: none;">
-              <div class="re-section-label" id="phone-repairs-label">¿Qué reparación necesita tu equipo?</div>
+              <div class="re-section-label" id="phone-repairs-label">¿Qué reparación necesita tu equipo? <span class="re-multi-hint">Podés elegir una o más</span></div>
               <!-- TARJETA COMPACTA DE REPARACIÓN SELECCIONADA -->
               <div id="re-phone-repair-selected-badge" class="re-selected-summary-badge" style="display: none;">
                 <div class="re-selected-summary-left">
@@ -291,7 +292,7 @@
               <div class="re-grid-consoles" id="widget-consoles-grid"></div>
             </div>
             <div class="re-sub-section" id="wrapper-console-services" style="display: none;">
-              <div class="re-section-label" id="console-services-label">Servicios disponibles para tu consola</div>
+              <div class="re-section-label" id="console-services-label">Servicios disponibles para tu consola <span class="re-multi-hint">Podés elegir uno o más</span></div>
               <!-- TARJETA COMPACTA DE SERVICIO DE CONSOLA SELECCIONADO -->
               <div id="re-console-service-selected-badge" class="re-selected-summary-badge" style="display: none;">
                 <div class="re-selected-summary-left">
@@ -315,7 +316,7 @@
               <div class="re-grid-buttons" id="widget-controllers-grid"></div>
             </div>
             <div class="re-sub-section" id="wrapper-controller-services" style="display: none;">
-              <div class="re-section-label" id="mando-services-label">Servicios de reparación y calibración</div>
+              <div class="re-section-label" id="mando-services-label">Servicios de reparación y calibración <span class="re-multi-hint">Podés elegir uno o más</span></div>
               <!-- TARJETA COMPACTA DE SERVICIO DE MANDO SELECCIONADO -->
               <div id="re-mando-service-selected-badge" class="re-selected-summary-badge" style="display: none;">
                 <div class="re-selected-summary-left">
@@ -335,7 +336,7 @@
           <!-- SECCIÓN COMPUTADORAS -->
           <div id="section-computadora" class="re-device-section" style="display: none;">
             <div class="re-sub-section" id="wrapper-comp-services">
-              <div class="re-section-label" id="comp-services-label">Servicios para PC y Notebooks (Mantenimiento y Upgrades)</div>
+              <div class="re-section-label" id="comp-services-label">Servicios para PC y Notebooks <span class="re-multi-hint">Podés elegir uno o más</span></div>
               <!-- TARJETA COMPACTA DE SERVICIO DE PC SELECCIONADO -->
               <div id="re-comp-service-selected-badge" class="re-selected-summary-badge" style="display: none;">
                 <div class="re-selected-summary-left">
@@ -368,6 +369,7 @@
                 <div class="re-summary-badge-ok">✓ PRESUPUESTO ESTIMADO</div>
                 <h4 id="summary-title" class="re-summary-title"></h4>
                 <p id="summary-desc" class="re-summary-desc"></p>
+                <div id="summary-repairs-breakdown" class="re-summary-breakdown" style="display: none;"></div>
                 <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px;">
                   <div id="summary-badge" class="re-summary-tag"></div>
                   <div id="summary-warranty-badge" class="re-summary-tag" style="background-color: #fef3c7; border-color: #fde68a; color: #92400e;"></div>
@@ -375,7 +377,10 @@
               </div>
               <div class="re-summary-price-box">
                 <span class="re-summary-price-lbl">Total Estimado</span>
-                <span id="summary-price-old" class="re-summary-price-old" style="display: none;"></span>
+                <div class="re-summary-price-old-row">
+                  <span id="summary-price-old" class="re-summary-price-old" style="display: none;"></span>
+                  <span id="summary-discount-pill" class="re-summary-discount-pill" style="display: none;"></span>
+                </div>
                 <span id="summary-price" class="re-summary-price"></span>
                 <span class="re-summary-price-sub" id="summary-warranty-sub">✓ Revisión física sin costo</span>
               </div>
@@ -1212,6 +1217,6 @@
 <script src="./cotizador.js"></script>
 <script src="./script.js"></script>
 <script src="./reviews.js"></script>
-<script type="module" src="./src/presupuestoPage.ts"></script>
+<script src="./presupuestoPage.bundle.js"></script>
 </body>
 </html>
