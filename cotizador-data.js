@@ -1,7 +1,7 @@
 // ========================================================
 // Tarifas y modelos exactos del presupuestador NISSA
 // Generado automáticamente desde el Panel de Administración NISSA
-// Fecha de actualización: 11/12/2026, 12:46:47
+// Fecha de actualización: 11/12/2026, 01:09:18
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
 
@@ -46,7 +46,8 @@ var PRECIOS_WIDGET = {
               "id": "cel_ap_11_2",
               "name": "🔋 Batería",
               "price": 80000,
-              "note": "Condición al 100% sin mensaje de \"Pieza desconocida\""
+              "note": "Condición al 100% sin mensaje de \"Pieza desconocida\"",
+              "discountUltra": 20
             },
             {
               "id": "cel_ap_11_3",
@@ -99,7 +100,8 @@ var PRECIOS_WIDGET = {
               "id": "cel_ap_11p_2",
               "name": "🔋 Batería",
               "price": 80000,
-              "note": "Condición al 100% sin mensaje de \"Pieza desconocida\""
+              "note": "Condición al 100% sin mensaje de \"Pieza desconocida\"",
+              "discountUltra": 20
             },
             {
               "id": "cel_ap_11p_3",
