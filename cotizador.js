@@ -374,26 +374,10 @@ function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
 
   let rawPrice = rawPriceOrRepair;
   let hasManualOverride = false;
-  let itemDiscountPct = 0;
+  let itemDiscountPct = 0; // Desactivado para que ningún descuento individual sea acumulable
 
   if (typeof rawPriceOrRepair === 'object') {
     const rep = rawPriceOrRepair;
-
-    const resolveTierDiscount = () => {
-      let specific;
-      if (warrantyId === 'basic') specific = rep.discountBasic;
-      else if (warrantyId === 'estandar') specific = rep.discountEstandar;
-      else if (warrantyId === 'ultra') specific = rep.discountUltra;
-
-      if (specific !== undefined && specific !== null && String(specific).trim() !== '') {
-        const dn = Number(specific);
-        return (!isNaN(dn) && dn > 0) ? Math.min(95, dn) : 0;
-      }
-      const legacy = Number(rep.discountPercent);
-      return (!isNaN(legacy) && legacy > 0) ? Math.min(95, legacy) : 0;
-    };
-    itemDiscountPct = resolveTierDiscount();
-
     if (warrantyId === 'basic' && rep.priceBasic !== undefined && rep.priceBasic !== null && String(rep.priceBasic).trim() !== '') {
       rawPrice = rep.priceBasic;
       hasManualOverride = true;
@@ -439,18 +423,14 @@ function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
     effectivePct = Number(adj[warrantyId] ?? (warrantyId === 'basic' ? -20 : warrantyId === 'ultra' ? 30 : 0));
   }
 
-  let baseOriginalStr = applyPercentToRawPrice(rawPrice, effectivePct);
-  let appliedDiscountPct = itemDiscountPct;
+  let baseOriginalStr = applyPercentToRawPrice(rawPrice, 0);
+  let appliedDiscountPct = 0;
 
-  if (itemDiscountPct === 0 && !hasManualOverride && effectivePct < 0 && warrantyId !== 'basic') {
-    baseOriginalStr = applyPercentToRawPrice(rawPrice, 0);
+  if (!hasManualOverride && effectivePct < 0 && warrantyId !== 'basic') {
     appliedDiscountPct = Math.min(95, Math.abs(effectivePct));
   }
 
   let finalPrice = applyPercentToRawPrice(rawPrice, effectivePct);
-  if (itemDiscountPct > 0) {
-    finalPrice = applyPercentToRawPrice(baseOriginalStr, -itemDiscountPct);
-  }
 
   const origMeta = parsePriceMeta(baseOriginalStr);
   const finalMeta = parsePriceMeta(finalPrice);
