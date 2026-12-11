@@ -1,6 +1,10 @@
+// ========================================================
 // Tarifas y modelos exactos del presupuestador NISSA
-// Actualizado: 170 modelos exactos de Samsung individuales (Galaxy A, M, S, Z Flip, Z Fold).
-// Modelos de Samsung y Motorola configurados como "Consultar" presupuesto.
+// Generado automáticamente desde el Panel de Administración NISSA
+// Fecha de actualización: 11/12/2026, 02:28:09
+// 100% Compatible con GitHub Pages (Costo $0)
+// ========================================================
+
 var PRECIOS_WIDGET = {
   "whatsapp": "5491136620653",
   "businessName": "NISSA",
@@ -12,7 +16,7 @@ var PRECIOS_WIDGET = {
     "ultra": 30
   },
   "multiRepairDiscounts": {
-    "2": 0,
+    "2": 20,
     "3": 0,
     "4": 0
   },
@@ -570,14 +574,15 @@ var PRECIOS_WIDGET = {
             {
               "id": "cel_ap_13pm_1",
               "name": "📱 Pantalla / Módulo",
-              "price": "220 USD",
+              "price": 330000,
               "note": "Módulo calidad Original sin mensaje de \"Pieza desconocida\""
             },
             {
               "id": "cel_ap_13pm_2",
               "name": "🔋 Batería",
               "price": 112000,
-              "note": "Condición al 100% sin mensaje de \"Pieza desconocida\""
+              "note": "Condición al 100% sin mensaje de \"Pieza desconocida\"",
+              "discountUltra": 20
             },
             {
               "id": "cel_ap_13pm_3",
@@ -14466,9 +14471,5 @@ var PRECIOS_WIDGET = {
 };
 
 if (typeof window !== "undefined") {
-  // Limpiar cualquier borrador antiguo para forzar la nueva lista oficial completa
-  try {
-    localStorage.removeItem("nissa_cotizador_draft");
-  } catch (e) {}
   window.PRECIOS_WIDGET = PRECIOS_WIDGET;
 }
