@@ -1,7 +1,7 @@
 // ========================================================
 // Tarifas y modelos exactos del presupuestador NISSA
 // Generado automáticamente desde el Panel de Administración NISSA
-// Fecha de actualización: 11/12/2026, 01:33:37
+// Fecha de actualización: 11/12/2026, 01:36:48
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
 
@@ -574,7 +574,7 @@ var PRECIOS_WIDGET = {
             {
               "id": "cel_ap_13pm_1",
               "name": "📱 Pantalla / Módulo",
-              "price": 320000,
+              "price": 300000,
               "note": "Módulo calidad Original sin mensaje de \"Pieza desconocida\""
             },
             {
@@ -582,7 +582,8 @@ var PRECIOS_WIDGET = {
               "name": "🔋 Batería",
               "price": 112000,
               "note": "Condición al 100% sin mensaje de \"Pieza desconocida\"",
-              "discountUltra": 20
+              "discountUltra": 20,
+              "giftTextUltra": "Cable USB-C a Lightning de Regalo "
             },
             {
               "id": "cel_ap_13pm_3",
