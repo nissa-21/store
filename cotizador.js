@@ -470,11 +470,18 @@ function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
 
 function computeCombinedEntriesDetails(entries) {
   const list = Array.isArray(entries) ? entries : [];
-  const items = list.map(entry => ({
-    ...entry,
-    rep: entry.repairObj,
-    details: computeWarrantyPriceDetails(entry.repairObj, entry.warrantyId)
-  }));
+  const multiDiscountPct = getMultiRepairDiscountPercent(list.length);
+  const useMultiOnly = list.length >= 2 && multiDiscountPct > 0;
+
+  const items = list.map(entry => {
+    // Si hay 2 o más reparaciones y hay descuento multi-reparación, calculamos el precio base con la garantía estándar (sin descuentos de garantía individuales) para que los descuentos NO sean acumulativos
+    const effectiveWarrantyForBase = useMultiOnly ? 'estandar' : entry.warrantyId;
+    return {
+      ...entry,
+      rep: entry.repairObj,
+      details: computeWarrantyPriceDetails(entry.repairObj, effectiveWarrantyForBase)
+    };
+  });
 
   let origArs = 0;
   let afterTierArs = 0;
@@ -495,8 +502,7 @@ function computeCombinedEntriesDetails(entries) {
     }
   });
 
-  const multiDiscountPct = getMultiRepairDiscountPercent(list.length);
-  const multiFactor = Math.max(0, 1 - multiDiscountPct / 100);
+  const multiFactor = useMultiOnly ? Math.max(0, 1 - multiDiscountPct / 100) : 1;
 
   const finalArs = Math.round(afterTierArs * multiFactor);
   const finalUsd = Math.round(afterTierUsd * multiFactor);
@@ -520,29 +526,33 @@ function computeCombinedEntriesDetails(entries) {
   const originalCombo = isAllQuotes ? 'Consultar' : formatCombo(origArs, origUsd, false);
   const finalCombo = isAllQuotes ? 'Consultar' : formatCombo(finalArs, finalUsd, hasQuoteItems);
 
-  const hadTierDiscount = items.some(it => it.details.hasDiscount);
-  const hasDiscount = !isAllQuotes && (multiDiscountPct > 0 || hadTierDiscount) && (origArs > finalArs || origUsd > finalUsd);
+  const hadTierDiscount = !useMultiOnly && items.some(it => it.details.hasDiscount);
+  const hasDiscount = !isAllQuotes && ((useMultiOnly && multiDiscountPct > 0) || hadTierDiscount) && (origArs > finalArs || origUsd > finalArs);
 
   let effectiveDiscountPct = 0;
   if (hasDiscount) {
-    const totalOrigEquiv = origArs + origUsd;
-    const totalFinEquiv = finalArs + finalUsd;
-    if (origArs > 0 && origUsd === 0) {
-      effectiveDiscountPct = Math.round((1 - finalArs / origArs) * 100);
-    } else if (origUsd > 0 && origArs === 0) {
-      effectiveDiscountPct = Math.round((1 - finalUsd / origUsd) * 100);
-    } else if (totalOrigEquiv > 0) {
-      effectiveDiscountPct = Math.round((1 - totalFinEquiv / totalOrigEquiv) * 100);
-    }
-    if (!hadTierDiscount && multiDiscountPct > 0) {
+    if (useMultiOnly && multiDiscountPct > 0) {
       effectiveDiscountPct = multiDiscountPct;
-    } else if (!multiDiscountPct && list.length === 1 && items[0].details.discountPercent > 0) {
-      effectiveDiscountPct = items[0].details.discountPercent;
+    } else {
+      const totalOrigEquiv = origArs + origUsd;
+      const totalFinEquiv = finalArs + finalUsd;
+      if (origArs > 0 && origUsd === 0) {
+        effectiveDiscountPct = Math.round((1 - finalArs / origArs) * 100);
+      } else if (origUsd > 0 && origArs === 0) {
+        effectiveDiscountPct = Math.round((1 - finalUsd / origUsd) * 100);
+      } else if (totalOrigEquiv > 0) {
+        effectiveDiscountPct = Math.round((1 - totalFinEquiv / totalOrigEquiv) * 100);
+      }
+      if (!hadTierDiscount && multiDiscountPct > 0) {
+        effectiveDiscountPct = multiDiscountPct;
+      } else if (!multiDiscountPct && list.length === 1 && items[0].details.discountPercent > 0) {
+        effectiveDiscountPct = items[0].details.discountPercent;
+      }
     }
   }
 
   let multiSavingText = '';
-  if (multiDiscountPct > 0 && (multiSavingArs > 0 || multiSavingUsd > 0)) {
+  if (useMultiOnly && multiDiscountPct > 0 && (multiSavingArs > 0 || multiSavingUsd > 0)) {
     const sp = [];
     if (multiSavingUsd > 0) sp.push(`-${multiSavingUsd} USD`);
     if (multiSavingArs > 0) sp.push(`-$${multiSavingArs.toLocaleString('es-AR')}`);
@@ -557,7 +567,7 @@ function computeCombinedEntriesDetails(entries) {
     finalPrice: finalCombo,
     hasDiscount,
     discountPercent: Math.max(0, Math.min(95, effectiveDiscountPct)),
-    multiDiscountPct,
+    multiDiscountPct: useMultiOnly ? multiDiscountPct : 0,
     multiSavingText
   };
 }
