@@ -1,6 +1,6 @@
 // Configuración estética y de contenido oficial de la tienda NISSA
 // Generado y gestionado desde el Panel de Administración NISSA
-// Actualizado: 11/12/2026, 01:54:54
+// Actualizado: 11/12/2026, 01:56:37
 
 var NISSA_SITE_CONFIG = {
   "brand": {
