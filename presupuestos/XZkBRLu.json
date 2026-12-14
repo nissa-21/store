@@ -23,7 +23,7 @@
   "estimatedTime": "1 dia",
   "notesForClient": "Manipulado de mala manera.",
   "requireDeviceAccess": true,
-  "status": "en_reparacion",
+  "status": "listo",
   "clientResponse": "pending",
   "rejectionReason": "",
   "statusHistory": [
@@ -41,6 +41,15 @@
       "status": "en_reparacion",
       "label": "En reparación",
       "timestamp": "2026-12-14T03:09:55.889Z",
+      "actor": "admin"
+    },
+    {
+      "id": "mxmp2r7h-xbkzy",
+      "previousStatus": "en_reparacion",
+      "previousLabel": "En reparación",
+      "status": "listo",
+      "label": "Listo para retirar",
+      "timestamp": "2026-12-14T03:10:02.045Z",
       "actor": "admin"
     }
   ],
@@ -64,8 +73,15 @@
       "category": "status",
       "actor": "admin",
       "timestamp": "2026-12-14T03:09:55.889Z"
+    },
+    {
+      "id": "mxmp2r7h-o7st9",
+      "message": "Estado: \"En reparación\" → \"Listo para retirar\"",
+      "category": "status",
+      "actor": "admin",
+      "timestamp": "2026-12-14T03:10:02.045Z"
     }
   ],
   "createdAt": "2026-12-04T14:04:31.912Z",
-  "updatedAt": "2026-12-14T03:09:55.889Z"
+  "updatedAt": "2026-12-14T03:10:02.045Z"
 }
