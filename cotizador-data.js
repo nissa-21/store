@@ -1,7 +1,7 @@
 // ========================================================
 // Tarifas y modelos exactos del presupuestador NISSA
 // Generado automáticamente desde el Panel de Administración NISSA
-// Fecha de actualización: 11/12/2026, 02:28:09
+// Fecha de actualización: 13/12/2026, 11:26:17
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
 
@@ -11,12 +11,12 @@ var PRECIOS_WIDGET = {
   "showTerms": true,
   "termsText": "Los valores informados son de referencia y están sujetos a revisión técnica final en el local.",
   "warrantyAdjustments": {
-    "basic": -20,
+    "basic": -15,
     "estandar": 0,
     "ultra": 30
   },
   "multiRepairDiscounts": {
-    "2": 20,
+    "2": 0,
     "3": 0,
     "4": 0
   },
