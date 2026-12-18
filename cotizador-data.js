@@ -1,7 +1,7 @@
 // ========================================================
 // Tarifas y modelos exactos del presupuestador NISSA
 // Generado automáticamente desde el Panel de Administración NISSA
-// Fecha de actualización: 14/12/2026, 12:12:19
+// Fecha de actualización: 18/12/2026, 12:47:30
 // 100% Compatible con GitHub Pages (Costo $0)
 // ========================================================
 
@@ -4291,7 +4291,8 @@ var PRECIOS_WIDGET = {
               "id": "samsung_galaxy_a52_5g_pantalla",
               "name": "📱 Pantalla / Módulo",
               "price": "Consultar",
-              "note": "Seleccioná la calidad deseada o consultá presupuesto"
+              "note": "Seleccioná la calidad deseada o consultá presupuesto",
+              "timeEstandar": "145000"
             },
             {
               "id": "samsung_galaxy_a52_5g_bateria",
