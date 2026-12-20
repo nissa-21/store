@@ -416,6 +416,7 @@ export default defineConfig(() => {
             'reviews.js',
             'banner-nissa.jpg',
             'version.json',
+            'presupuesto.css',
             'presupuestoPage.bundle.js',
             'storefrontFirebase.bundle.js',
             'adminFirebase.bundle.js',
@@ -426,6 +427,18 @@ export default defineConfig(() => {
             if (fs.existsSync(src)) {
               fs.copyFileSync(src, dest);
             }
+          }
+          // Preserve root-absolute paths so nested routes (/p/<token>, /producto/<slug>) never 404 assets
+          for (const htmlFile of ['presupuesto.html', 'index.html']) {
+            const htmlPath = pathMod.join(distDir, htmlFile);
+            if (!fs.existsSync(htmlPath)) continue;
+            let html = fs.readFileSync(htmlPath, 'utf-8');
+            html = html
+              .replace(/href="\.\/presupuesto\.css"/g, 'href="/presupuesto.css"')
+              .replace(/src="\.\/presupuestoPage\.bundle\.js"/g, 'src="/presupuestoPage.bundle.js"')
+              .replace(/src="\.\/storefrontFirebase\.bundle\.js"/g, 'src="/storefrontFirebase.bundle.js"')
+              .replace(/src="\.\/site-config\.js"/g, 'src="/site-config.js"');
+            fs.writeFileSync(htmlPath, html, 'utf-8');
           }
         },
       },

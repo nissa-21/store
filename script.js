@@ -82,6 +82,13 @@ function getProductImage(product) {
 
   if (!img) return "";
 
+  // Si es referencia de imagen almacenada en Firestore, resolver desde caché en memoria
+  if (img.startsWith("firestore-img://")) {
+    const imgId = img.slice("firestore-img://".length).trim();
+    const cached = (typeof window !== "undefined" && window.NISSA_FIRESTORE_IMAGES && window.NISSA_FIRESTORE_IMAGES[imgId]) || "";
+    return cached || "";
+  }
+
   // Si es URL externa (http/https) o data URI, devolverla tal cual sin modificar
   if (/^(https?:|\/\/|data:)/i.test(img)) {
     return img;
@@ -167,8 +174,8 @@ function handleProductImgError(img, productId) {
     return;
   }
 
-  // Si la imagen es Base64 (data:) o URL externa, no intentar rutas de fotos/
-  if (currentSrc.startsWith("data:") || currentSrc.startsWith("http://") || currentSrc.startsWith("https://") || currentSrc.startsWith("//")) {
+  // Si la imagen es referencia Firestore, Base64 (data:) o URL externa, no intentar rutas de fotos/
+  if (currentSrc.startsWith("firestore-img://") || currentSrc.startsWith("data:") || currentSrc.startsWith("http://") || currentSrc.startsWith("https://") || currentSrc.startsWith("//")) {
     img.style.display = "none";
     if (img.nextElementSibling) {
       img.nextElementSibling.style.display = "block";
@@ -790,8 +797,13 @@ function getProductImagesList(product) {
 
 function resolvePhotoUrl(imgName, product) {
   if (!imgName) return getProductImage(product);
-  if (/^(https?:|\/\/|data:)/i.test(imgName)) return imgName;
-  let clean = String(imgName).trim().replace(/^(\.\/|\/)+/, "");
+  const raw = String(imgName).trim();
+  if (raw.startsWith("firestore-img://")) {
+    const imgId = raw.slice("firestore-img://".length).trim();
+    return (typeof window !== "undefined" && window.NISSA_FIRESTORE_IMAGES && window.NISSA_FIRESTORE_IMAGES[imgId]) || "";
+  }
+  if (/^(https?:|\/\/|data:)/i.test(raw)) return raw;
+  let clean = raw.replace(/^(\.\/|\/)+/, "");
   while (clean.startsWith(PRODUCT_IMAGES_DIR + "/")) {
     clean = clean.substring((PRODUCT_IMAGES_DIR + "/").length);
   }

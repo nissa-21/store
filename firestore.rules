@@ -119,6 +119,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCatalogImage(data, imageId) {
+      return data.keys().hasAll(['id', 'dataUrl', 'mimeType', 'bytes', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'dataUrl', 'mimeType', 'width', 'height', 'bytes', 'updatedAt'])
+        && data.id == imageId
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 20
+        && data.dataUrl.size() <= 750000
+        && data.dataUrl.matches('^data:image/(webp|jpeg|png|gif);base64,.*')
+        && data.mimeType in ['image/webp', 'image/jpeg', 'image/png', 'image/gif']
+        && (!('width' in data) || (data.width is number && data.width >= 1 && data.width <= 4096))
+        && (!('height' in data) || (data.height is number && data.height >= 1 && data.height <= 4096))
+        && data.bytes is number && data.bytes >= 1 && data.bytes <= 750000
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSiteConfig(data) {
       return data.keys().hasAll(['updatedAt'])
         && data.keys().hasOnly(['brand', 'theme', 'sectionOrder', 'navTabs', 'banner', 'cotizadorSection', 'tiendaSection', 'infoSection', 'reviewsSection', 'updatedAt'])
@@ -335,6 +350,14 @@ service cloud.firestore {
       allow create: if isValidId(productId) && isAdmin() && isValidCatalogProduct(incoming()) && incoming().updatedAt == request.time;
       allow update: if isValidId(productId) && isAdmin() && isValidCatalogProduct(incoming()) && incoming().updatedAt == request.time;
       allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // ---------- Public Compressed Catalog & Banner Images ----------
+    match /catalogImages/{imageId} {
+      allow get: if isValidId(imageId);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(imageId) && isAdmin() && isValidCatalogImage(incoming(), imageId) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(imageId) && isAdmin();
     }
 
     // ---------- Public Site & Cotizador Configuration ----------

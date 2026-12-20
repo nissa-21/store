@@ -269,7 +269,11 @@ function applyNissaSiteConfig() {
   if (cfg.banner) {
     var bannerImg = document.querySelector("#welcome-banner .welcome-banner-img");
     if (bannerImg && cfg.banner.image) {
-      if (cfg.banner.image.startsWith("data:") || cfg.banner.image.startsWith("http") || cfg.banner.image.startsWith("./") || cfg.banner.image.startsWith("/")) {
+      if (cfg.banner.image.indexOf("firestore-img://") === 0) {
+        var bImgId = cfg.banner.image.slice("firestore-img://".length).trim();
+        var cachedBanner = (typeof window !== "undefined" && window.NISSA_FIRESTORE_IMAGES && window.NISSA_FIRESTORE_IMAGES[bImgId]) || "";
+        if (cachedBanner) bannerImg.src = cachedBanner;
+      } else if (cfg.banner.image.startsWith("data:") || cfg.banner.image.startsWith("http") || cfg.banner.image.startsWith("./") || cfg.banner.image.startsWith("/")) {
         bannerImg.src = cfg.banner.image;
       } else {
         bannerImg.src = "./fotos/" + cfg.banner.image;

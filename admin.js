@@ -150,6 +150,8 @@ function isAuthenticated() {
   return isSessionAuthenticated && Boolean(currentAdminUser);
 }
 
+let adminUnlockedInThisVisit = false;
+
 async function handleGoogleLogin() {
   const errorMsg = document.getElementById("login-error");
   const btn = document.getElementById("btn-google-login");
@@ -165,11 +167,13 @@ async function handleGoogleLogin() {
     if (res && res.redirecting) {
       return;
     }
+    adminUnlockedInThisVisit = true;
     currentAdminUser = res.user;
     currentAdminHasAccess = Boolean(res.isAdmin);
     isSessionAuthenticated = true;
     showAdminApp();
   } catch (err) {
+    adminUnlockedInThisVisit = false;
     isSessionAuthenticated = false;
     currentAdminUser = null;
     currentAdminHasAccess = false;
@@ -189,6 +193,7 @@ async function handleGoogleLogin() {
 
 async function handleLogout() {
   if (confirm("¿Estás seguro de que deseás cerrar la sesión del panel?")) {
+    adminUnlockedInThisVisit = false;
     isSessionAuthenticated = false;
     currentAdminUser = null;
     currentAdminHasAccess = false;
@@ -208,51 +213,56 @@ if (typeof window !== "undefined") {
 }
 
 // ========================================================
-// 2. INICIALIZACIÓN DE LA APLICACIÓN CON FIREBASE AUTH
+// 2. INICIALIZACIÓN DE LA APLICACIÓN CON BLOQUEO ESTRICTO
 // ========================================================
 function initAdminOnLoad() {
+  adminUnlockedInThisVisit = false;
+  isSessionAuthenticated = false;
   showLoginScreen();
+
   getGithubQuotesModule()
     .then(async (fb) => {
-      try {
-        await fb.consumeRedirectResult();
-      } catch (err) {
-        const errorMsg = document.getElementById("login-error");
-        if (errorMsg) {
-          const friendly = typeof fb.formatAuthError === "function"
-            ? fb.formatAuthError(err)
-            : (err && err.message ? err.message : "No se pudo iniciar sesión con Google.");
-          errorMsg.style.display = "block";
-          errorMsg.textContent = "⚠️ " + friendly;
+      // Cerrar cualquier sesión persistida previa salvo que vuelva de un redirect de Google recién pedido
+      let redirectPending = false;
+      if (typeof fb.ensureCleanLockedEntry === "function") {
+        const entry = await fb.ensureCleanLockedEntry();
+        redirectPending = Boolean(entry && entry.redirectPending);
+      } else {
+        await fb.signOut().catch(() => {});
+      }
+
+      if (redirectPending) {
+        try {
+          const redirRes = await fb.consumeRedirectResult();
+          if (redirRes && redirRes.user) {
+            adminUnlockedInThisVisit = true;
+            currentAdminUser = redirRes.user;
+            currentAdminHasAccess = Boolean(redirRes.isAdmin);
+            isSessionAuthenticated = true;
+            showAdminApp();
+          }
+        } catch (err) {
+          const errorMsg = document.getElementById("login-error");
+          if (errorMsg) {
+            const friendly = typeof fb.formatAuthError === "function"
+              ? fb.formatAuthError(err)
+              : (err && err.message ? err.message : "No se pudo iniciar sesión con Google.");
+            errorMsg.style.display = "block";
+            errorMsg.textContent = "⚠️ " + friendly;
+          }
         }
       }
 
+      // Nunca auto-ingresar: solo escuchar cierres o pérdidas de sesión si el admin ya entró explícitamente
       fb.onAuthStateChanged(async (user) => {
-        if (user) {
-          const hasAdminAccess = await fb.checkIsAdminUser(user);
-          const isAllowedVerified = (fb.isConfiguredAdminEmail(user) && user.emailVerified) || hasAdminAccess;
-          if (isAllowedVerified) {
-            currentAdminUser = user;
-            currentAdminHasAccess = true;
-            isSessionAuthenticated = true;
-            showAdminApp();
-            return;
-          }
-          const rejectedEmail = user.email || "";
-          const wasUnverifiedAdmin = fb.isConfiguredAdminEmail(user) && !user.emailVerified;
-          await fb.signOut().catch(() => {});
-          const errorMsg = document.getElementById("login-error");
-          if (errorMsg && rejectedEmail) {
-            errorMsg.style.display = "block";
-            errorMsg.textContent = wasUnverifiedAdmin
-              ? "⚠️ Iniciá sesión con tu cuenta de Google para validar el acceso administrador automáticamente."
-              : `⚠️ La cuenta ${rejectedEmail} no tiene permisos de administrador. Iniciá sesión con ${fb.ADMIN_EMAIL}.`;
-          }
+        if (!user && adminUnlockedInThisVisit) {
+          adminUnlockedInThisVisit = false;
+          currentAdminUser = null;
+          currentAdminHasAccess = false;
+          isSessionAuthenticated = false;
+          stopManualQuotesSubscription();
+          showLoginScreen();
         }
-        currentAdminUser = null;
-        currentAdminHasAccess = false;
-        isSessionAuthenticated = false;
-        showLoginScreen();
       });
     })
     .catch(() => {
@@ -273,8 +283,54 @@ function showLoginScreen() {
   if (app) app.style.display = "none";
 }
 
+async function hydrateAdminDataFromFirestore() {
+  try {
+    const fb = await getGithubQuotesModule();
+    const [cloudCatalog, cloudCotizador, cloudSite] = await Promise.all([
+      typeof fb.fetchCatalogProducts === "function" ? fb.fetchCatalogProducts() : Promise.resolve(null),
+      typeof fb.fetchCotizador === "function" ? fb.fetchCotizador() : Promise.resolve(null),
+      typeof fb.fetchSiteConfig === "function" ? fb.fetchSiteConfig() : Promise.resolve(null),
+    ]);
+
+    const hasCatalogDraft = Boolean(localStorage.getItem("nissa_catalog_draft"));
+    if (Array.isArray(cloudCatalog) && cloudCatalog.length > 0 && !hasCatalogDraft) {
+      currentProducts = cloudCatalog;
+      originalProductsBackup = JSON.parse(JSON.stringify(cloudCatalog));
+      window.products = currentProducts;
+    } else if (Array.isArray(currentProducts) && currentProducts.length > 0 && typeof fb.hydrateCatalogImages === "function") {
+      await fb.hydrateCatalogImages(currentProducts, currentSiteConfig && currentSiteConfig.banner ? currentSiteConfig.banner.image : "");
+    }
+
+    const hasCotDraft = Boolean(localStorage.getItem("nissa_cotizador_draft"));
+    if (cloudCotizador && !hasCotDraft) {
+      currentCotizador = { ...(currentCotizador || {}), ...cloudCotizador };
+      originalCotizadorBackup = JSON.parse(JSON.stringify(currentCotizador));
+      window.PRECIOS_WIDGET = currentCotizador;
+    }
+
+    const hasSiteDraft = Boolean(localStorage.getItem("nissa_site_config_draft"));
+    if (cloudSite && !hasSiteDraft) {
+      currentSiteConfig = cloudSite;
+      originalSiteConfigBackup = JSON.parse(JSON.stringify(cloudSite));
+      window.NISSA_SITE_CONFIG = cloudSite;
+    }
+
+    try { renderCategoryFilter(); } catch (e) {}
+    try { renderProductsList(); } catch (e) {}
+    try { updateCountsBadge(); } catch (e) {}
+    try { checkDraftStatus(); } catch (e) {}
+    if (activeAdminSection === "cotizador") {
+      try { renderCotizador(); } catch (e) {}
+    } else if (activeAdminSection === "estetica") {
+      try { renderEstetica(); } catch (e) {}
+    }
+  } catch (err) {
+    console.warn("No se pudo sincronizar la carga inicial desde Firestore:", err);
+  }
+}
+
 function showAdminApp() {
-  if (!isSessionAuthenticated) {
+  if (!isSessionAuthenticated || !adminUnlockedInThisVisit) {
     showLoginScreen();
     return;
   }
@@ -294,6 +350,8 @@ function showAdminApp() {
   try { checkDraftStatus(); } catch (e) {}
   try { updateCountsBadge(); } catch (e) {}
   try { setupDropzoneAndPasteEvents(); } catch (e) {}
+
+  hydrateAdminDataFromFirestore();
 }
 
 function loadInitialProducts() {
@@ -366,14 +424,7 @@ function applyAndSaveCatalogChanges() {
   renderProductsList();
   renderCategoryFilter();
 
-  const cfg = getGithubConfig();
-  if (!cfg.token) {
-    alert("⚠️ Para guardar y publicar los cambios en la tienda en línea, necesitás configurar tu clave de conexión.\n\nPresioná Aceptar para ingresarla ahora.");
-    openGithubModal();
-    return;
-  }
-
-  // Guardar y publicar inmediatamente en la tienda en línea
+  // Guardar y publicar directamente en Firebase Firestore
   publishDirectlyToGithub();
 }
 
@@ -473,6 +524,13 @@ function formatPrice(num) {
 function resolveAdminPhoto(img, prod) {
   if (!img) return "";
   let clean = String(img).trim();
+  if (clean.startsWith("firestore-img://")) {
+    const id = clean.slice("firestore-img://".length);
+    if (window.NISSA_FIRESTORE_IMAGES && window.NISSA_FIRESTORE_IMAGES[id]) {
+      return window.NISSA_FIRESTORE_IMAGES[id];
+    }
+    return "";
+  }
   if (clean.startsWith("http://") || clean.startsWith("https://") || clean.startsWith("data:") || clean.startsWith("//")) {
     return clean;
   }
@@ -526,13 +584,25 @@ function renderCategoryFilter() {
 function handleAdminCardImgError(img, origImg) {
   if (!img) return;
   const rawSrc = origImg || img.getAttribute("src") || "";
+
+  if (rawSrc.startsWith("firestore-img://")) {
+    const id = rawSrc.slice("firestore-img://".length);
+    if (window.NISSA_FIRESTORE_IMAGES && window.NISSA_FIRESTORE_IMAGES[id]) {
+      img.onerror = null;
+      img.src = window.NISSA_FIRESTORE_IMAGES[id];
+      img.style.display = "block";
+      if (img.nextElementSibling) img.nextElementSibling.style.display = "none";
+      return;
+    }
+  }
+
   let clean = rawSrc.replace(/^(\.\/|\/)+/, "");
   while (clean.startsWith("fotos/")) {
     clean = clean.substring("fotos/".length);
   }
   const filename = clean.split("/").pop() || "";
 
-  // 1. Revisar caché persistente de IndexedDB o memoria
+  // Revisar caché persistente de IndexedDB o memoria
   if (filename && window.NISSA_IMAGE_CACHE && window.NISSA_IMAGE_CACHE[filename]) {
     img.onerror = null;
     img.src = window.NISSA_IMAGE_CACHE[filename];
@@ -541,15 +611,7 @@ function handleAdminCardImgError(img, origImg) {
     return;
   }
 
-  // 2. Intentar cargar desde GitHub raw si el archivo fue subido pero GitHub Pages aún no actualizó
-  const cfg = typeof getGithubConfig === "function" ? getGithubConfig() : null;
-  if (cfg && cfg.owner && cfg.repo && filename && !img.dataset.triedGithubRaw) {
-    img.dataset.triedGithubRaw = "1";
-    img.src = `https://raw.githubusercontent.com/${cfg.owner}/${cfg.repo}/${cfg.branch}/fotos/${filename}`;
-    return;
-  }
-
-  // Fallback final a emoji
+  // Fallback limpio sin llamadas externas a GitHub
   img.onerror = null;
   img.src = "";
   img.style.display = "none";
@@ -1211,64 +1273,34 @@ function downloadMainImageFile() {
 }
 
 async function uploadMainImageToGithub() {
-  const cfg = getGithubConfig();
-  if (!cfg.owner || !cfg.repo || !cfg.token) {
-    if (confirm("Para subir imágenes directo a GitHub necesitás configurar tu Usuario, Repositorio y Token en el panel. ¿Deseás configurarlo ahora?")) {
-      openGithubModal();
-    }
-    return;
-  }
-
   const filename = currentMainImageState.filename || "producto.jpg";
   const dataUrl = currentMainImageState.dataUrl;
 
   if (!dataUrl || !dataUrl.startsWith("data:")) {
-    alert("Esta opción requiere una imagen cargada desde tu equipo. Hacé clic en 'Subir desde mi equipo'.");
+    showAlert("Seleccioná una imagen desde tu equipo para subirla a Firebase.");
     return;
   }
 
   const btn = document.getElementById("btn-upload-github-main");
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ Subiendo a GitHub...";
+    btn.textContent = "⏳ Optimizando y subiendo...";
   }
 
   try {
-    const base64Data = dataUrl.split(",")[1];
-    const filePath = `fotos/${filename}`;
-    const url = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${filePath}?ref=${cfg.branch}&t=${Date.now()}`;
-
-    // Obtener SHA si ya existe usando callGithubApi unificado
-    let sha = null;
-    const checkRes = await callGithubApi(url, { token: cfg.token });
-    if (checkRes.ok && checkRes.data && checkRes.data.sha) {
-      sha = checkRes.data.sha;
-    }
-
-    const putUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${filePath}`;
-    const putRes = await callGithubApi(putUrl, {
-      method: "PUT",
-      token: cfg.token,
-      body: {
-        message: `Subir imagen de producto ${filePath} desde Admin NISSA`,
-        content: base64Data,
-        branch: cfg.branch,
-        sha: sha || undefined
-      }
-    });
-
-    if (putRes.ok) {
-      showAlert(`✓ ¡Éxito! La imagen fotos/${filename} se subió directamente a tu GitHub en la rama ${cfg.branch}.`);
-    } else {
-      const err = putRes.data?.message || putRes.statusText || "Error al subir imagen";
-      alert("Error al subir a GitHub: " + err);
-    }
+    const fb = await getGithubQuotesModule();
+    const uploaded = await fb.uploadCatalogImage(dataUrl, filename);
+    currentMainImageState.raw = uploaded.ref;
+    currentMainImageState.dataUrl = fb.getCachedFirestoreImage(uploaded.ref) || dataUrl;
+    const inputEl = document.getElementById("prod-main-image");
+    if (inputEl) inputEl.value = uploaded.ref;
+    showAlert("✓ Imagen comprimida y guardada en Firebase Firestore.");
   } catch (err) {
-    alert("Error de conexión con GitHub: " + err.message);
+    showAlert("⚠️ No se pudo subir la imagen a Firebase: " + (err && err.message ? err.message : err));
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "🚀 Subir a fotos/ en GitHub";
+      btn.textContent = "☁️ Guardar foto en Firebase";
     }
   }
 }
@@ -2121,7 +2153,24 @@ async function saveAndPublishProductToGithub(e) {
   closeProductModal();
   renderCategoryFilter();
   renderProductsList();
-  showAlert(`✓ Producto "${name}" preparado. Presioná "✓ Aplicar modificaciones" arriba cuando termines de editar.`);
+  showAlert(`⏳ Guardando "${name}" y sus fotos en Firebase...`);
+
+  getGithubQuotesModule()
+    .then(async (fb) => {
+      await fb.saveCatalogProducts(currentProducts);
+      localStorage.removeItem("nissa_catalog_draft");
+      originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
+      checkDraftStatus();
+      renderProductsList();
+      showAlert(`✓ Producto "${name}" y sus fotos guardados en vivo en Firebase.`);
+    })
+    .catch((err) => {
+      console.error("Error guardando producto en Firebase:", err);
+      const msg = (window.NissaAdminFirebase && typeof window.NissaAdminFirebase.formatFirestoreError === "function")
+        ? window.NissaAdminFirebase.formatFirestoreError(err)
+        : (err && err.message ? err.message : "Error de permisos en Firestore.");
+      showAlert(`⚠️ Guardado local, pero falló Firebase: ${msg}`);
+    });
 }
 
 function editProduct(id) {
@@ -2140,7 +2189,7 @@ function duplicateProduct(id) {
   currentProducts.push(cloned);
   saveDraft();
   renderProductsList();
-  showAlert(`✓ Producto duplicado (#${cloned.id}). Presioná "✓ Aplicar modificaciones" arriba cuando termines.`);
+  showAlert(`✓ Producto duplicado (#${cloned.id}). Presioná "✓ Aplicar modificaciones" para guardarlo en Firebase.`);
 }
 
 function moveProductOrder(id, direction) {
@@ -2156,7 +2205,7 @@ function moveProductOrder(id, direction) {
 
   saveDraft();
   renderProductsList();
-  showAlert(`✓ Orden actualizado. Presioná "✓ Aplicar modificaciones" arriba cuando termines.`);
+  showAlert(`✓ Orden actualizado. Presioná "✓ Aplicar modificaciones" para guardar en Firebase.`);
 }
 
 function deleteProduct(id) {
@@ -2171,7 +2220,17 @@ function deleteProduct(id) {
     saveDraft();
     renderCategoryFilter();
     renderProductsList();
-    showAlert(`✓ Producto #${id} quitado del borrador. Presioná "✓ Aplicar modificaciones" para aplicar en la tienda.`);
+    getGithubQuotesModule()
+      .then(async (fb) => {
+        await fb.saveCatalogProducts(currentProducts);
+        localStorage.removeItem("nissa_catalog_draft");
+        originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
+        checkDraftStatus();
+        showAlert(`✓ Producto #${id} eliminado de Firebase.`);
+      })
+      .catch(() => {
+        showAlert(`✓ Producto #${id} quitado del borrador. Presioná "✓ Aplicar modificaciones" para confirmar en Firebase.`);
+      });
   }
 }
 
@@ -2478,119 +2537,27 @@ function utf8ToBase64(str) {
 }
 
 async function publishDirectlyToGithub() {
-  const cfg = getGithubConfig();
-  if (!cfg.owner || !cfg.repo || !cfg.token) {
-    alert("⚠️ Para guardar y publicar los cambios en la tienda en línea, primero ingresá tu clave de conexión.\n\nPresioná Aceptar para configurarla.");
-    openGithubModal();
-    return;
-  }
-
   const publishBtn = document.getElementById("btn-publish-github");
   const originalBtnText = publishBtn ? publishBtn.innerHTML : "";
   if (publishBtn) {
     publishBtn.disabled = true;
-    publishBtn.innerHTML = "⏳ Guardando cambios...";
+    publishBtn.innerHTML = "⏳ Guardando en Firebase...";
   }
-
   try {
-    // 1. Revisar si hay imágenes pendientes de subir a fotos/
-    let photosUploaded = 0;
-    for (let i = 0; i < currentProducts.length; i++) {
-      const p = currentProducts[i];
-      let img = p.image ? String(p.image).trim() : "";
-
-      if (img.startsWith("data:")) {
-        const slug = (p.name || `producto-${p.id}`).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-        const cleanFilename = `${slug || `producto-${p.id}`}.jpg`;
-        if (publishBtn) {
-          publishBtn.innerHTML = `⏳ Subiendo foto (${cleanFilename})...`;
-        }
-        const upRes = await uploadSinglePhotoToGithub(cleanFilename, img, cfg);
-        if (upRes.ok) {
-          p.image = cleanFilename;
-          if (Array.isArray(p.images)) {
-            p.images = p.images.map(item => item === img ? cleanFilename : item);
-          }
-          photosUploaded++;
-        }
-      } else if (img && window.NISSA_IMAGE_CACHE && window.NISSA_IMAGE_CACHE[img] && window.NISSA_IMAGE_CACHE[img].startsWith("data:")) {
-        const dataUrl = window.NISSA_IMAGE_CACHE[img];
-        const cleanFilename = img.replace(/^(\.\/|\/)+/, "").replace(/^fotos\//, "");
-        if (publishBtn) {
-          publishBtn.innerHTML = `⏳ Guardando foto (${cleanFilename})...`;
-        }
-        const upRes = await uploadSinglePhotoToGithub(cleanFilename, dataUrl, cfg);
-        if (upRes.ok) {
-          photosUploaded++;
-        }
-      }
-    }
-
-    // 2. Guardar archivo products.js en el disco del servidor local si está disponible
-    const newContent = generateProductsJsCode();
-    saveProductsFileToServer(newContent);
-
-    if (publishBtn) {
-      publishBtn.innerHTML = "⏳ Guardando cambios...";
-    }
-
-    // 3. Obtener el SHA actual del archivo (si existe)
-    const getUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.path}?ref=${cfg.branch}&t=${Date.now()}`;
-    let currentSha = null;
-    const getRes = await callGithubApi(getUrl, { token: cfg.token });
-    if (getRes.ok && getRes.data && getRes.data.sha) {
-      currentSha = getRes.data.sha;
-    }
-
-    // 4. Guardar actualización mediante PUT
-    const base64Content = utf8ToBase64(newContent);
-    const putUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.path}`;
-    const payload = {
-      message: `Actualización de catálogo NISSA (${currentProducts.length} productos) [Admin Panel]`,
-      content: base64Content,
-      branch: cfg.branch
-    };
-    if (currentSha) {
-      payload.sha = currentSha;
-    }
-
-    let putRes = await callGithubApi(putUrl, {
-      method: "PUT",
-      token: cfg.token,
-      body: payload
+    const fb = await getGithubQuotesModule();
+    await fb.saveCatalogProducts(currentProducts, (label) => {
+      if (publishBtn) publishBtn.innerHTML = `⏳ ${label}`;
     });
-
-    if (putRes.status === 409) {
-      const freshGet = await callGithubApi(getUrl, { token: cfg.token });
-      if (freshGet.ok && freshGet.data && freshGet.data.sha) {
-        payload.sha = freshGet.data.sha;
-        putRes = await callGithubApi(putUrl, {
-          method: "PUT",
-          token: cfg.token,
-          body: payload
-        });
-      }
-    }
-
-    if (putRes.ok) {
-      localStorage.removeItem("nissa_catalog_draft");
-      checkDraftStatus();
-      renderProductsList();
-
-      const photoMsg = photosUploaded > 0 ? ` (${photosUploaded} foto(s) actualizada(s))` : "";
-      showAlert(`✓ ¡Cambios guardados y publicados correctamente${photoMsg}! La tienda se actualizará en línea en unos instantes.`, true);
-    } else {
-      const msg = putRes.data?.message || putRes.statusText || "";
-      if (putRes.status === 401 || msg.includes("Bad credentials")) {
-        alert("⚠️ La clave de conexión expiró o no es válida. Por favor ingresala nuevamente en ⚙️ Conexión.");
-        openGithubModal();
-      } else {
-        alert(`No se pudieron guardar los cambios (${putRes.status}): ${msg}`);
-      }
-    }
-
+    localStorage.removeItem("nissa_catalog_draft");
+    originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
+    checkDraftStatus();
+    renderProductsList();
+    showAlert("✓ Catálogo e imágenes guardados en vivo en Firebase Firestore.");
   } catch (err) {
-    alert("Error de conexión al guardar cambios: " + (err.message || err));
+    const msg = (window.NissaAdminFirebase && typeof window.NissaAdminFirebase.formatFirestoreError === "function")
+      ? window.NissaAdminFirebase.formatFirestoreError(err)
+      : (err && err.message ? err.message : "Error guardando en Firebase.");
+    showAlert("⚠️ " + msg);
   } finally {
     if (publishBtn) {
       publishBtn.disabled = false;
@@ -4883,74 +4850,24 @@ function copyCotizadorGeneratedCode() {
 }
 
 async function publishCotizadorDirectlyToGithub() {
-  const cfg = getGithubConfig();
-  if (!cfg.owner || !cfg.repo || !cfg.token) {
-    alert("⚠️ Para guardar y publicar los cambios en la tienda en línea, primero ingresá tu clave de conexión.\n\nPresioná Aceptar para configurarla.");
-    openGithubModal();
-    return;
-  }
-
   const publishBtn = document.getElementById("btn-publish-cotizador-github");
   const originalText = publishBtn ? publishBtn.innerHTML : "";
   if (publishBtn) {
     publishBtn.disabled = true;
-    publishBtn.innerHTML = "⏳ Guardando cambios...";
+    publishBtn.innerHTML = "⏳ Guardando en Firebase...";
   }
-
-  // Guardar archivo cotizador-data.js en el disco del servidor local si está disponible
-  const newCode = generateCotizadorJsCode();
-  saveCotizadorFileToServer(newCode);
-
   try {
-    const path = "cotizador-data.js";
-    const getUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${path}?ref=${cfg.branch}&t=${Date.now()}`;
-    let sha = null;
-    const getRes = await callGithubApi(getUrl, { token: cfg.token });
-    if (getRes.ok && getRes.data && getRes.data.sha) {
-      sha = getRes.data.sha;
-    }
-
-    const payload = {
-      message: `Actualización de tarifas del presupuestador (${new Date().toLocaleDateString("es-AR")})`,
-      content: utf8ToBase64(newCode),
-      branch: cfg.branch
-    };
-    if (sha) payload.sha = sha;
-
-    const putUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${path}`;
-    let putRes = await callGithubApi(putUrl, {
-      method: "PUT",
-      token: cfg.token,
-      body: payload
-    });
-
-    if (putRes.status === 409) {
-      const freshGet = await callGithubApi(getUrl, { token: cfg.token });
-      if (freshGet.ok && freshGet.data && freshGet.data.sha) {
-        payload.sha = freshGet.data.sha;
-        putRes = await callGithubApi(putUrl, {
-          method: "PUT",
-          token: cfg.token,
-          body: payload
-        });
-      }
-    }
-
-    if (putRes.ok) {
-      localStorage.removeItem("nissa_cotizador_draft");
-      checkDraftStatus();
-      showAlert("✓ ¡Tarifas del presupuestador guardadas y publicadas! La tienda se actualizará en línea en unos instantes.");
-    } else {
-      const msg = putRes.data?.message || putRes.statusText || "";
-      if (putRes.status === 401 || msg.includes("Bad credentials")) {
-        alert("⚠️ La clave de conexión expiró o no es válida. Por favor ingresala nuevamente en ⚙️ Conexión.");
-        openGithubModal();
-      } else {
-        alert(`No se pudieron guardar los cambios (${putRes.status}): ${msg}`);
-      }
-    }
+    const fb = await getGithubQuotesModule();
+    await fb.saveCotizador(currentCotizador);
+    localStorage.removeItem("nissa_cotizador_draft");
+    originalCotizadorBackup = JSON.parse(JSON.stringify(currentCotizador));
+    checkDraftStatus();
+    showAlert("✓ Tarifas del presupuestador guardadas en vivo en Firebase Firestore.");
   } catch (err) {
-    alert("Error de conexión al guardar cambios: " + (err.message || err));
+    const msg = (window.NissaAdminFirebase && typeof window.NissaAdminFirebase.formatFirestoreError === "function")
+      ? window.NissaAdminFirebase.formatFirestoreError(err)
+      : (err && err.message ? err.message : "Error guardando tarifas en Firebase.");
+    showAlert("⚠️ " + msg);
   } finally {
     if (publishBtn) {
       publishBtn.disabled = false;
@@ -5815,98 +5732,38 @@ async function saveAndPublishEstetica() {
   if (!currentSiteConfig) loadInitialSiteConfig();
   saveEsteticaDraft();
 
-  const cfg = getGithubConfig();
-  if (!cfg.owner || !cfg.repo || !cfg.token) {
-    alert("⚠️ Para guardar y publicar los cambios en la tienda en línea, primero ingresá tu clave de conexión.\n\nPresioná Aceptar para configurarla.");
-    openGithubModal();
-    return;
-  }
-
   const btn = document.getElementById("btn-publish-estetica");
   const originalText = btn ? btn.innerHTML : "";
   if (btn) {
     btn.disabled = true;
-    btn.innerHTML = "⏳ Guardando cambios...";
+    btn.innerHTML = "Guardando en Firebase...";
   }
 
   try {
-    // 1. Si se cargó una imagen nueva para el banner (dataURL), subirla primero a fotos/
-    if (currentSiteConfig.banner && typeof currentSiteConfig.banner.image === "string" && currentSiteConfig.banner.image.startsWith("data:")) {
-      const filename = (pendingBannerFileState && pendingBannerFileState.filename)
-        ? pendingBannerFileState.filename
-        : `banner-nissa-${Date.now()}.jpg`;
-
-      if (btn) btn.innerHTML = "⏳ Subiendo imagen del banner...";
-      saveImageFileToServer(filename, currentSiteConfig.banner.image);
-
-      const upRes = await uploadSinglePhotoToGithub(filename, currentSiteConfig.banner.image, cfg);
-      if (!upRes.ok) {
-        const errMsg = upRes.data?.message || upRes.statusText || "";
-        if (upRes.status === 401 || errMsg.includes("Bad credentials")) {
-          alert("⚠️ La clave de conexión expiró o no es válida. Por favor ingresala nuevamente en ⚙️ Conexión.");
-          openGithubModal();
-          return;
-        }
-      }
-      currentSiteConfig.banner.image = `./fotos/${filename}`;
-      pendingBannerFileState = { dataUrl: "", filename: "" };
+    const fb = await getGithubQuotesModule();
+    if (
+      currentSiteConfig.banner &&
+      typeof currentSiteConfig.banner.image === "string" &&
+      currentSiteConfig.banner.image.startsWith("data:")
+    ) {
+      if (btn) btn.innerHTML = "Subiendo banner a Firebase...";
     }
 
-    if (btn) btn.innerHTML = "⏳ Guardando cambios...";
+    await fb.saveSiteConfig(currentSiteConfig);
+    pendingBannerFileState = { dataUrl: "", filename: "" };
 
-    const newCode = generateSiteConfigJsCode();
-    saveSiteConfigFileToServer(newCode);
-
-    const path = "site-config.js";
-    const getUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${path}?ref=${cfg.branch}&t=${Date.now()}`;
-    let sha = null;
-    const getRes = await callGithubApi(getUrl, { token: cfg.token });
-    if (getRes.ok && getRes.data && getRes.data.sha) {
-      sha = getRes.data.sha;
+    if (typeof window !== "undefined") {
+      window.NISSA_SITE_CONFIG = currentSiteConfig;
     }
 
-    const payload = {
-      message: `Actualización de estética y diseño NISSA [Admin Panel]`,
-      content: utf8ToBase64(newCode),
-      branch: cfg.branch
-    };
-    if (sha) payload.sha = sha;
-
-    const putUrl = `https://api.github.com/repos/${cfg.owner}/${cfg.repo}/contents/${path}`;
-    let putRes = await callGithubApi(putUrl, {
-      method: "PUT",
-      token: cfg.token,
-      body: payload
-    });
-
-    if (putRes.status === 409) {
-      const freshGet = await callGithubApi(getUrl, { token: cfg.token });
-      if (freshGet.ok && freshGet.data && freshGet.data.sha) {
-        payload.sha = freshGet.data.sha;
-        putRes = await callGithubApi(putUrl, {
-          method: "PUT",
-          token: cfg.token,
-          body: payload
-        });
-      }
-    }
-
-    if (putRes.ok) {
-      localStorage.removeItem("nissa_site_config_draft");
-      checkDraftStatus();
-      renderEstetica();
-      showAlert("✓ ¡Estética y diseño guardados y publicados! La tienda se actualizará en línea en unos instantes.");
-    } else {
-      const msg = putRes.data?.message || putRes.statusText || "";
-      if (putRes.status === 401 || msg.includes("Bad credentials")) {
-        alert("⚠️ La clave de conexión expiró o no es válida. Por favor ingresala nuevamente en ⚙️ Conexión.");
-        openGithubModal();
-      } else {
-        alert(`No se pudieron guardar los cambios (${putRes.status}): ${msg}`);
-      }
-    }
+    localStorage.removeItem("nissa_site_config_draft");
+    originalSiteConfigBackup = JSON.parse(JSON.stringify(currentSiteConfig));
+    checkDraftStatus();
+    renderEstetica();
+    showAlert("✓ Estética y diseño guardados en vivo en Firebase.");
   } catch (err) {
-    alert("Error de conexión al guardar cambios: " + (err.message || err));
+    console.error("Error guardando estética en Firestore:", err);
+    showAlert("No se pudieron guardar los cambios en Firebase: " + (err && err.message ? err.message : err));
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -5969,7 +5826,7 @@ async function upsertFileToGithub(cfg, filePath, utf8Content, commitMessage) {
 }
 
 // ========================================================
-// BOTÓN ÚNICO UNIFICADO: APLICAR TODAS LAS MODIFICACIONES
+// BOTÓN ÚNICO UNIFICADO: APLICAR TODAS LAS MODIFICACIONES (100% FIREBASE)
 // ========================================================
 async function applyAllModifications() {
   if (!currentProducts || !currentProducts.length) loadInitialProducts();
@@ -5983,32 +5840,11 @@ async function applyAllModifications() {
     saveGeneralSettings();
   }
 
-  const isLocalServer = typeof window !== "undefined" && (
-    window.location.hostname === "localhost" ||
-    window.location.hostname === "127.0.0.1" ||
-    window.location.hostname.endsWith(".run.app")
-  );
-
-  const cfg = getGithubConfig();
-  const hasGithubConfig = Boolean(cfg.owner && cfg.repo && cfg.token);
-
-  if (!hasGithubConfig && !isLocalServer) {
-    openGithubModal();
-    const ghStatus = document.getElementById("gh-test-status");
-    if (ghStatus) {
-      ghStatus.className = "status-msg error";
-      ghStatus.style.display = "block";
-      ghStatus.textContent = "⚠️ Ingresá tu Token de conexión para publicar todas las modificaciones en la tienda en línea.";
-    }
-    showAlert("⚠️ Configurá tu Token en ⚙️ Conexión para aplicar y publicar las modificaciones en línea.");
-    return;
-  }
-
   const masterBtn = document.getElementById("btn-apply-all-modifications");
   const originalBtnHtml = masterBtn ? masterBtn.innerHTML : "✓ Aplicar modificaciones";
   if (masterBtn) {
     masterBtn.disabled = true;
-    masterBtn.innerHTML = "⏳ Aplicando modificaciones...";
+    masterBtn.innerHTML = "Guardando en Firebase...";
   }
 
   const hasCatalogDraft = Boolean(localStorage.getItem("nissa_catalog_draft"));
@@ -6017,231 +5853,41 @@ async function applyAllModifications() {
   const publishAllFallback = !hasCatalogDraft && !hasCotizadorDraft && !hasSiteDraft;
 
   try {
-    let photosUploaded = 0;
-
-    // 1. Subir/guardar imágenes pendientes de Productos (portadas, galería y dataUrls)
-    for (let i = 0; i < currentProducts.length; i++) {
-      const p = currentProducts[i];
-      let img = p.image ? String(p.image).trim() : "";
-
-      if (img.startsWith("data:")) {
-        const slug = (p.name || `producto-${p.id}`).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-        const cleanFilename = `${slug || `producto-${p.id}`}.jpg`;
-        if (masterBtn) masterBtn.innerHTML = `⏳ Guardando foto (${cleanFilename})...`;
-        const localImgRes = isLocalServer ? await saveImageFileToServer(cleanFilename, img) : null;
-        let ghImgOk = false;
-        if (hasGithubConfig) {
-          const upRes = await uploadSinglePhotoToGithub(cleanFilename, img, cfg);
-          if (upRes.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-          ghImgOk = Boolean(upRes.ok);
-        }
-        if (ghImgOk || (localImgRes && localImgRes.ok)) {
-          p.image = cleanFilename;
-          if (Array.isArray(p.images)) {
-            p.images = p.images.map(item => item === img ? cleanFilename : item);
-          }
-          photosUploaded++;
-        }
-      } else if (img && window.NISSA_IMAGE_CACHE && window.NISSA_IMAGE_CACHE[img] && window.NISSA_IMAGE_CACHE[img].startsWith("data:")) {
-        const dataUrl = window.NISSA_IMAGE_CACHE[img];
-        const cleanFilename = img.replace(/^(\.\/|\/)+/, "").replace(/^fotos\//, "");
-        if (masterBtn) masterBtn.innerHTML = `⏳ Guardando foto (${cleanFilename})...`;
-        const localImgRes = isLocalServer ? await saveImageFileToServer(cleanFilename, dataUrl) : null;
-        let ghImgOk = false;
-        if (hasGithubConfig) {
-          const upRes = await uploadSinglePhotoToGithub(cleanFilename, dataUrl, cfg);
-          if (upRes.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-          ghImgOk = Boolean(upRes.ok);
-        }
-        if (ghImgOk || (localImgRes && localImgRes.ok)) photosUploaded++;
-      }
-
-      if (Array.isArray(p.images)) {
-        for (let gIdx = 0; gIdx < p.images.length; gIdx++) {
-          const gImg = String(p.images[gIdx] || "").trim();
-          if (gImg.startsWith("data:")) {
-            const slug = (p.name || `producto-${p.id}`).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-            const cleanG = `${slug || `producto-${p.id}`}-gal-${gIdx + 1}.jpg`;
-            if (masterBtn) masterBtn.innerHTML = `⏳ Guardando galería (${cleanG})...`;
-            const localGRes = isLocalServer ? await saveImageFileToServer(cleanG, gImg) : null;
-            let ghGOk = false;
-            if (hasGithubConfig) {
-              const upG = await uploadSinglePhotoToGithub(cleanG, gImg, cfg);
-              if (upG.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-              ghGOk = Boolean(upG.ok);
-            }
-            if (ghGOk || (localGRes && localGRes.ok)) {
-              p.images[gIdx] = cleanG;
-              photosUploaded++;
-            }
-          } else if (gImg && gImg !== img && window.NISSA_IMAGE_CACHE && window.NISSA_IMAGE_CACHE[gImg] && window.NISSA_IMAGE_CACHE[gImg].startsWith("data:")) {
-            const cleanG = gImg.replace(/^(\.\/|\/)+/, "").replace(/^fotos\//, "");
-            if (masterBtn) masterBtn.innerHTML = `⏳ Guardando galería (${cleanG})...`;
-            const localGRes = isLocalServer ? await saveImageFileToServer(cleanG, window.NISSA_IMAGE_CACHE[gImg]) : null;
-            let ghGOk = false;
-            if (hasGithubConfig) {
-              const upG = await uploadSinglePhotoToGithub(cleanG, window.NISSA_IMAGE_CACHE[gImg], cfg);
-              if (upG.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-              ghGOk = Boolean(upG.ok);
-            }
-            if (ghGOk || (localGRes && localGRes.ok)) photosUploaded++;
-          }
-        }
-      }
-    }
-
-    // 2. Subir/guardar imagen de Banner si fue cargada nueva en Estética
-    if (currentSiteConfig && currentSiteConfig.banner && typeof currentSiteConfig.banner.image === "string" && currentSiteConfig.banner.image.startsWith("data:")) {
-      const filename = (pendingBannerFileState && pendingBannerFileState.filename)
-        ? pendingBannerFileState.filename
-        : `banner-nissa-${Date.now()}.jpg`;
-
-      if (masterBtn) masterBtn.innerHTML = "⏳ Guardando imagen del banner...";
-      const localBannerRes = isLocalServer ? await saveImageFileToServer(filename, currentSiteConfig.banner.image) : null;
-      let ghBannerOk = false;
-      if (hasGithubConfig) {
-        const upBanner = await uploadSinglePhotoToGithub(filename, currentSiteConfig.banner.image, cfg);
-        if (upBanner.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-        ghBannerOk = Boolean(upBanner.ok);
-      }
-      if (ghBannerOk || (localBannerRes && localBannerRes.ok)) {
-        currentSiteConfig.banner.image = `./fotos/${filename}`;
-        pendingBannerFileState = { dataUrl: "", filename: "" };
-        photosUploaded++;
-      }
-    }
-
-    if (masterBtn) masterBtn.innerHTML = hasGithubConfig ? "⏳ Publicando cambios..." : "⏳ Guardando cambios...";
-
     const updatedSections = [];
-    const publishVersion = String(Date.now());
-    let anyLocalSaved = false;
-    let anyGithubSaved = false;
+    let photosUploaded = 0;
+    const fb = await getGithubQuotesModule();
 
-    // 3. Guardar/Publicar Productos (products.js) si cambió o si se re-aplica todo
-    if (hasCatalogDraft || publishAllFallback || photosUploaded > 0) {
-      const productsJsCode = generateProductsJsCode();
-      const localProdOk = isLocalServer ? await saveProductsFileToServer(productsJsCode) : false;
-      if (localProdOk) anyLocalSaved = true;
-
-      let ghProdOk = false;
-      if (hasGithubConfig) {
-        const putProd = await upsertFileToGithub(
-          cfg,
-          cfg.path || "products.js",
-          productsJsCode,
-          `Aplicar modificaciones catálogo NISSA (${currentProducts.length} productos)`
-        );
-        if (putProd.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-        if (!putProd.ok) throw new Error(`Error al guardar ${cfg.path || "products.js"} (${putProd.status}): ${putProd.data?.message || putProd.statusText || ""}`);
-        ghProdOk = true;
-        anyGithubSaved = true;
+    // 1. Guardar Productos e imágenes comprimidas en Firestore
+    if (hasCatalogDraft || publishAllFallback) {
+      if (masterBtn) masterBtn.innerHTML = "Subiendo productos e imágenes...";
+      const saveRes = await fb.saveCatalogProducts(currentProducts, (msg) => {
+        if (masterBtn && msg) masterBtn.innerHTML = msg;
+      });
+      if (saveRes && typeof saveRes.imagesUploaded === "number") {
+        photosUploaded += saveRes.imagesUploaded;
       }
-
-      if (ghProdOk || localProdOk) {
-        localStorage.removeItem("nissa_catalog_draft");
-        originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
-        updatedSections.push("Productos");
-      }
+      localStorage.removeItem("nissa_catalog_draft");
+      originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
+      updatedSections.push("Productos");
     }
 
-    // 4. Guardar/Publicar Presupuestador (cotizador-data.js)
+    // 2. Guardar Presupuestador en Firestore
     if (hasCotizadorDraft || publishAllFallback) {
-      const cotCode = generateCotizadorJsCode();
-      const localCotOk = isLocalServer ? await saveCotizadorFileToServer(cotCode) : false;
-      if (localCotOk) anyLocalSaved = true;
-
-      let ghCotOk = false;
-      if (hasGithubConfig) {
-        const putCot = await upsertFileToGithub(
-          cfg,
-          "cotizador-data.js",
-          cotCode,
-          `Aplicar modificaciones presupuestador NISSA (${new Date().toLocaleDateString("es-AR")})`
-        );
-        if (putCot.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-        if (!putCot.ok) throw new Error(`Error al guardar cotizador-data.js (${putCot.status}): ${putCot.data?.message || putCot.statusText || ""}`);
-        ghCotOk = true;
-        anyGithubSaved = true;
-      }
-
-      if (ghCotOk || localCotOk) {
-        localStorage.removeItem("nissa_cotizador_draft");
-        originalCotizadorBackup = JSON.parse(JSON.stringify(currentCotizador));
-        updatedSections.push("Presupuestador");
-      }
+      if (masterBtn) masterBtn.innerHTML = "Guardando presupuestador...";
+      await fb.saveCotizador(currentCotizador);
+      localStorage.removeItem("nissa_cotizador_draft");
+      originalCotizadorBackup = JSON.parse(JSON.stringify(currentCotizador));
+      updatedSections.push("Presupuestador");
     }
 
-    // 5. Guardar/Publicar Estética (site-config.js)
+    // 3. Guardar Estética (y banner comprimido si es nuevo) en Firestore
     if (hasSiteDraft || publishAllFallback) {
-      const siteCode = generateSiteConfigJsCode();
-      const localSiteOk = isLocalServer ? await saveSiteConfigFileToServer(siteCode) : false;
-      if (localSiteOk) anyLocalSaved = true;
-
-      let ghSiteOk = false;
-      if (hasGithubConfig) {
-        const putSite = await upsertFileToGithub(
-          cfg,
-          "site-config.js",
-          siteCode,
-          `Aplicar modificaciones estética y diseño NISSA`
-        );
-        if (putSite.status === 401) throw new Error("UNAUTHORIZED_GITHUB");
-        if (!putSite.ok) throw new Error(`Error al guardar site-config.js (${putSite.status}): ${putSite.data?.message || putSite.statusText || ""}`);
-        ghSiteOk = true;
-        anyGithubSaved = true;
-      }
-
-      if (ghSiteOk || localSiteOk) {
-        localStorage.removeItem("nissa_site_config_draft");
-        originalSiteConfigBackup = JSON.parse(JSON.stringify(currentSiteConfig));
-        updatedSections.push("Estética");
-      }
-    }
-
-    // 6. Actualizar version.json para invalidar caché en celulares inmediatamente
-    const versionJsonContent = JSON.stringify({ version: publishVersion }, null, 2) + "\n";
-    if (isLocalServer) {
-      const localVerOk = await saveVersionFileToServer(publishVersion);
-      if (localVerOk) anyLocalSaved = true;
-    }
-    if (hasGithubConfig) {
-      await upsertFileToGithub(
-        cfg,
-        "version.json",
-        versionJsonContent,
-        `Actualizar versión de caché móvil (${publishVersion})`
-      );
-    }
-
-    // Guardar también en Firebase Firestore (fuente principal en vivo)
-    let firestoreSaved = false;
-    try {
-      const fb = await getGithubQuotesModule();
-      if (hasCatalogDraft || publishAllFallback) {
-        await fb.saveCatalogProducts(currentProducts);
-        localStorage.removeItem("nissa_catalog_draft");
-        originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
-        if (!updatedSections.includes("Productos")) updatedSections.push("Productos");
-        firestoreSaved = true;
-      }
-      if (hasCotizadorDraft || publishAllFallback) {
-        await fb.saveCotizador(currentCotizador);
-        localStorage.removeItem("nissa_cotizador_draft");
-        originalCotizadorBackup = JSON.parse(JSON.stringify(currentCotizador));
-        if (!updatedSections.includes("Presupuestador")) updatedSections.push("Presupuestador");
-        firestoreSaved = true;
-      }
-      if (hasSiteDraft || publishAllFallback) {
-        await fb.saveSiteConfig(currentSiteConfig);
-        localStorage.removeItem("nissa_site_config_draft");
-        originalSiteConfigBackup = JSON.parse(JSON.stringify(currentSiteConfig));
-        if (!updatedSections.includes("Estética")) updatedSections.push("Estética");
-        firestoreSaved = true;
-      }
-    } catch (fbErr) {
-      console.error("Error guardando en Firestore:", fbErr);
-      throw new Error("No se pudieron guardar los cambios en Firestore. Verificá tu correo verificado y las reglas de seguridad.");
+      if (masterBtn) masterBtn.innerHTML = "Guardando estética...";
+      await fb.saveSiteConfig(currentSiteConfig);
+      pendingBannerFileState = { dataUrl: "", filename: "" };
+      localStorage.removeItem("nissa_site_config_draft");
+      originalSiteConfigBackup = JSON.parse(JSON.stringify(currentSiteConfig));
+      updatedSections.push("Estética");
     }
 
     if (typeof window !== "undefined") {
@@ -6257,13 +5903,12 @@ async function applyAllModifications() {
     else if (activeAdminSection === "estetica") renderEstetica();
     else if (activeAdminSection === "presupuestos") renderPresupuestosSection();
 
-    const photoNote = photosUploaded > 0 ? ` · ${photosUploaded} foto(s)` : "";
+    const photoNote = photosUploaded > 0 ? ` · ${photosUploaded} imagen(es) guardada(s)` : "";
     const detailNote = updatedSections.length > 0 ? ` (${updatedSections.join(", ")}${photoNote})` : "";
-    if (firestoreSaved || anyGithubSaved || anyLocalSaved) {
-      showAlert(`✓ ¡Modificaciones guardadas en vivo en Firebase${detailNote}!`);
-    }
+    showAlert(`✓ Modificaciones guardadas en vivo en Firebase${detailNote}.`);
   } catch (err) {
-    showAlert("⚠️ No se pudieron aplicar algunas modificaciones: " + (err && err.message ? err.message : err));
+    console.error("Error guardando en Firestore:", err);
+    showAlert("No se pudieron guardar los cambios en Firebase: " + (err && err.message ? err.message : err));
   } finally {
     if (masterBtn) {
       masterBtn.disabled = false;
