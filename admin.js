@@ -177,7 +177,7 @@ async function handleLogin(e) {
     passInput.value = "";
     showAdminApp();
     if (!res.isVerified) {
-      showAlert("⚠️ Recordá verificar tu correo administrador en Firebase Console para habilitar escrituras en Firestore.");
+      showAlert("⚠️ Tu correo administrador aún no está verificado. Usá el aviso superior para verificarlo y habilitar Firestore.");
     }
   } catch (err) {
     isSessionAuthenticated = false;
@@ -369,6 +369,105 @@ function showAdminApp() {
   try { checkDraftStatus(); } catch (e) {}
   try { updateCountsBadge(); } catch (e) {}
   try { setupDropzoneAndPasteEvents(); } catch (e) {}
+  try { renderAdminVerificationBanner(); } catch (e) {}
+}
+
+function renderAdminVerificationBanner() {
+  const app = document.getElementById("admin-app");
+  if (!app) return;
+  let banner = document.getElementById("admin-verify-banner");
+  const fb = window.NissaAdminFirebase;
+  const needsVerify = Boolean(
+    currentAdminUser &&
+    fb &&
+    typeof fb.isConfiguredAdminEmail === "function" &&
+    fb.isConfiguredAdminEmail(currentAdminUser) &&
+    !currentAdminUser.emailVerified
+  );
+  if (!needsVerify) {
+    if (banner) banner.remove();
+    return;
+  }
+  if (!banner) {
+    banner = document.createElement("div");
+    banner.id = "admin-verify-banner";
+    banner.style.cssText =
+      "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:14px 20px 0;padding:12px 16px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:13px;line-height:1.45;z-index:20;";
+    const main = app.querySelector("main") || app.firstElementChild;
+    if (main && main.parentNode === app) {
+      app.insertBefore(banner, main);
+    } else {
+      app.prepend(banner);
+    }
+  }
+  const safeEmail = escapeHtml(currentAdminUser.email || "");
+  banner.innerHTML = `
+    <div style="flex:1;min-width:220px;">
+      <strong>Verificación requerida para guardar en Firestore:</strong> tu correo <code>${safeEmail}</code> figura como no verificado. Verificalo y asegurate de haber publicado <code>firestore.rules</code> en Firebase Console → Firestore Database → Reglas.
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" id="btn-admin-send-verify" style="padding:7px 12px;border-radius:8px;border:none;background:#b91c1c;color:#ffffff;font-weight:700;font-size:12px;cursor:pointer;" onclick="sendAdminVerificationEmail()">📧 Enviar correo de verificación</button>
+      <button type="button" id="btn-admin-reload-verify" style="padding:7px 12px;border-radius:8px;border:1px solid #fca5a5;background:#ffffff;color:#991b1b;font-weight:700;font-size:12px;cursor:pointer;" onclick="refreshAdminVerificationStatus()">✓ Ya lo verifiqué</button>
+    </div>
+  `;
+}
+
+async function sendAdminVerificationEmail() {
+  const btn = document.getElementById("btn-admin-send-verify");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Enviando...";
+  }
+  try {
+    const fb = await getGithubQuotesModule();
+    await fb.sendVerification();
+    showAlert("✓ Te enviamos el enlace de verificación a tu correo. Abrilo y luego hacé clic en «Ya lo verifiqué».");
+  } catch (err) {
+    const fb = window.NissaAdminFirebase;
+    const msg = fb && typeof fb.formatAuthError === "function"
+      ? fb.formatAuthError(err)
+      : "No se pudo enviar el correo de verificación.";
+    showAlert("⚠️ " + msg);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "📧 Enviar correo de verificación";
+    }
+  }
+}
+
+async function refreshAdminVerificationStatus() {
+  const btn = document.getElementById("btn-admin-reload-verify");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Comprobando...";
+  }
+  try {
+    const fb = await getGithubQuotesModule();
+    const updatedUser = await fb.reloadUser();
+    if (updatedUser) {
+      currentAdminUser = updatedUser;
+    }
+    renderAdminVerificationBanner();
+    if (updatedUser && updatedUser.emailVerified) {
+      showAlert("✓ ¡Correo verificado! Ya podés crear y administrar presupuestos en Firestore.");
+      try { loadInitialManualQuotes(); } catch (e) {}
+    } else {
+      showAlert("⚠️ Tu correo todavía figura sin verificar. Confirmá el enlace que llegó a tu mail e intentá de nuevo.");
+    }
+  } catch (err) {
+    showAlert("⚠️ No se pudo comprobar el estado de verificación.");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "✓ Ya lo verifiqué";
+    }
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.sendAdminVerificationEmail = sendAdminVerificationEmail;
+  window.refreshAdminVerificationStatus = refreshAdminVerificationStatus;
 }
 
 function loadInitialProducts() {
@@ -2686,7 +2785,20 @@ function showAlert(msg, isHtml = false) {
   if (isHtml) {
     txt.innerHTML = msg;
   } else {
-    txt.textContent = msg;
+    let displayMsg = String(msg ?? "");
+    if (
+      displayMsg.includes("Missing or insufficient permissions") ||
+      displayMsg.includes("permission-denied")
+    ) {
+      const fb = window.NissaAdminFirebase;
+      if (fb && typeof fb.formatFirestoreError === "function") {
+        displayMsg = "⚠️ " + fb.formatFirestoreError(displayMsg);
+      } else {
+        displayMsg =
+          "⚠️ Sin permisos en Firestore. Verificá tu correo administrador y publicá firestore.rules en Firebase Console.";
+      }
+    }
+    txt.textContent = displayMsg;
   }
   el.style.display = "flex";
 
