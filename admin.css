@@ -3323,3 +3323,644 @@ textarea:focus {
 
 
 
+
+/* ==========================================================================
+   NISSA PRECISION LAB — MODERN DESKTOP & MOBILE-FIRST ADMIN OVERHAUL
+   Unifies tokens with Storefront & Quote Portal (#f4f4f6 / #ffffff / #0a0a0b / #d71921)
+   ========================================================================== */
+
+:root {
+  --bg-page: #f4f4f6;
+  --bg-card: #ffffff;
+  --bg-subtle: #ececf0;
+  --text-primary: #0a0a0b;
+  --text-secondary: #5c5c66;
+  --text-muted: #82828c;
+  --border: rgba(10, 10, 11, 0.08);
+  --border-strong: rgba(10, 10, 11, 0.14);
+  --primary: #0a0a0b;
+  --primary-hover: #d71921;
+  --accent: #d71921;
+  --success: #15803d;
+  --warning: #b45309;
+  --danger: #d71921;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --shadow-sm: 0 1px 2px rgba(10, 10, 11, 0.04);
+  --shadow-md: 0 12px 32px rgba(10, 10, 11, 0.055);
+  --font-mono: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html, body {
+  overflow-x: clip;
+  max-width: 100%;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background-image: radial-gradient(rgba(10, 10, 11, 0.055) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* ---- Login Screen ---- */
+.login-container {
+  background: transparent !important;
+  min-height: 100vh;
+  padding: 20px;
+}
+
+.login-card {
+  background: #ffffff !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 28px !important;
+  padding: 36px 30px 30px !important;
+  box-shadow: 0 24px 60px rgba(10, 10, 11, 0.08) !important;
+  max-width: 420px !important;
+}
+
+.login-logo,
+.admin-logo {
+  font-weight: 800 !important;
+  letter-spacing: -0.045em !important;
+  color: var(--text-primary) !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.login-logo::before,
+.admin-logo::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.login-badge,
+.admin-badge {
+  background: var(--bg-page) !important;
+  color: var(--text-secondary) !important;
+  border: 1px solid var(--border) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.06em !important;
+  border-radius: 6px !important;
+  padding: 3px 7px !important;
+}
+
+.login-card h2 {
+  font-size: 24px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.03em !important;
+  margin-bottom: 6px !important;
+}
+
+/* ---- Top Sticky Bar ---- */
+.admin-header {
+  background: rgba(255, 255, 255, 0.84) !important;
+  backdrop-filter: saturate(180%) blur(20px) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(20px) !important;
+  border-bottom: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  position: sticky;
+  top: 0;
+  z-index: 60;
+}
+
+.admin-header-container {
+  max-width: 1320px !important;
+  padding: 10px 20px !important;
+  gap: 14px !important;
+  min-height: 62px;
+}
+
+.admin-top-nav {
+  background: var(--bg-page) !important;
+  padding: 4px !important;
+  border-radius: 12px !important;
+  border: 1px solid var(--border) !important;
+  gap: 3px !important;
+}
+
+.admin-top-nav .tab-btn {
+  border-radius: 9px !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  padding: 7px 13px !important;
+  color: var(--text-secondary) !important;
+  background: transparent !important;
+  border: none !important;
+  white-space: nowrap !important;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.admin-top-nav .tab-btn:hover {
+  color: var(--text-primary) !important;
+}
+
+.admin-top-nav .tab-btn.active {
+  background: #ffffff !important;
+  color: var(--text-primary) !important;
+  box-shadow: 0 1px 4px rgba(10, 10, 11, 0.1) !important;
+}
+
+.count-badge {
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  background: transparent !important;
+  border: none !important;
+  color: var(--text-secondary) !important;
+  padding: 0 4px !important;
+}
+
+.draft-badge {
+  font-family: var(--font-mono) !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  background: rgba(180, 83, 9, 0.1) !important;
+  color: #92400e !important;
+  border: none !important;
+  border-radius: 980px !important;
+  padding: 4px 10px !important;
+}
+
+/* ---- Buttons ---- */
+.btn {
+  border-radius: 980px !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  letter-spacing: -0.01em;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease !important;
+}
+
+.btn:active {
+  transform: scale(0.98);
+}
+
+.btn-primary,
+.btn-apply-master {
+  background: #0a0a0b !important;
+  color: #ffffff !important;
+  border: 1px solid #0a0a0b !important;
+  box-shadow: none !important;
+}
+
+.btn-primary:hover,
+.btn-apply-master:hover {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+
+.btn-outline {
+  background: #ffffff !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-strong) !important;
+}
+
+.btn-outline:hover {
+  background: var(--bg-page) !important;
+  border-color: var(--text-primary) !important;
+}
+
+.btn-secondary {
+  background: var(--bg-page) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid transparent !important;
+}
+
+.btn-secondary:hover {
+  background: var(--bg-subtle) !important;
+}
+
+.btn-danger-ghost {
+  background: transparent !important;
+  color: var(--accent) !important;
+  border: 1px solid transparent !important;
+}
+
+.btn-danger-ghost:hover {
+  background: rgba(215, 25, 33, 0.08) !important;
+}
+
+/* ---- Main Layout & Cards ---- */
+.admin-main {
+  max-width: 1320px !important;
+  padding: 24px 20px 64px !important;
+  margin: 0 auto !important;
+}
+
+.admin-toolbar,
+.cotizador-header-card,
+.estetica-card,
+.mq-card,
+.mq-section-card,
+.cotizador-table-card,
+.products-grid-card,
+.settings-card,
+.info-banner,
+.sync-banner {
+  background: #ffffff !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--shadow-md) !important;
+}
+
+.stats-row .stat-card,
+.mq-stat-card {
+  background: #ffffff !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+.stat-value,
+.mq-stat-num,
+.price-cell,
+.mq-price,
+.mq-card-price {
+  font-family: var(--font-mono) !important;
+  font-variant-numeric: tabular-nums !important;
+  letter-spacing: -0.02em;
+}
+
+/* ---- Form Inputs (Clean soft surface) ---- */
+.admin-app input[type="text"],
+.admin-app input[type="number"],
+.admin-app input[type="email"],
+.admin-app input[type="tel"],
+.admin-app input[type="url"],
+.admin-app input[type="password"],
+.admin-app input[type="search"],
+.admin-app select,
+.admin-app textarea,
+.modal-container input[type="text"],
+.modal-container input[type="number"],
+.modal-container input[type="email"],
+.modal-container input[type="tel"],
+.modal-container input[type="url"],
+.modal-container select,
+.modal-container textarea {
+  background: var(--bg-page);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--text-primary);
+  font-family: inherit;
+  min-height: 42px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.admin-app input:focus,
+.admin-app select:focus,
+.admin-app textarea:focus,
+.modal-container input:focus,
+.modal-container select:focus,
+.modal-container textarea:focus {
+  background: #ffffff;
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 3px rgba(10, 10, 11, 0.08);
+  outline: none;
+}
+
+/* ---- Subtabs & Category Pills ---- */
+.cotizador-subtabs,
+.mq-status-tabs,
+.modal-tabs {
+  gap: 6px !important;
+  scrollbar-width: none;
+}
+
+.cotizador-subtabs::-webkit-scrollbar,
+.mq-status-tabs::-webkit-scrollbar,
+.modal-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.subtab-btn,
+.mq-status-tab,
+.modal-tab {
+  border-radius: 980px !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  white-space: nowrap !important;
+}
+
+.subtab-btn.active,
+.mq-status-tab.active,
+.modal-tab.active {
+  background: #0a0a0b !important;
+  color: #ffffff !important;
+  border-color: #0a0a0b !important;
+}
+
+/* ---- Product Cards / Table ---- */
+.product-card,
+.admin-product-card,
+.mq-quote-card,
+.mq-list-item,
+.cotizador-model-card {
+  background: #ffffff !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--shadow-sm) !important;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease !important;
+}
+
+.product-card:hover,
+.admin-product-card:hover,
+.mq-quote-card:hover,
+.cotizador-model-card:hover {
+  border-color: var(--border-strong) !important;
+  box-shadow: 0 10px 26px rgba(10, 10, 11, 0.07) !important;
+}
+
+.table-responsive,
+.cotizador-table-wrap,
+.products-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ---- Modals ---- */
+.modal-backdrop {
+  background: rgba(10, 10, 11, 0.45) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+
+.modal-container {
+  border-radius: 26px !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 28px 72px rgba(10, 10, 11, 0.22) !important;
+  overflow: hidden;
+}
+
+.modal-header {
+  border-bottom: 1px solid var(--border) !important;
+  padding: 20px 24px !important;
+}
+
+.modal-header h2 {
+  font-size: 19px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.025em !important;
+}
+
+.modal-close-btn {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 980px !important;
+  background: var(--bg-page) !important;
+  border: none !important;
+  color: var(--text-primary) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal-footer {
+  border-top: 1px solid var(--border) !important;
+  padding: 16px 24px !important;
+  background: #ffffff !important;
+}
+
+/* ---- Fixed Mobile Bottom Nav (hidden on desktop) ---- */
+.admin-bottom-nav {
+  display: none;
+}
+
+/* ==========================================================================
+   MOBILE & TABLET RESPONSIVE OVERHAUL (<= 900px)
+   Compact single-row top bar + thumb-friendly fixed bottom navigation
+   ========================================================================== */
+@media (max-width: 900px) {
+  .admin-top-nav {
+    display: none !important;
+  }
+
+  .admin-header-container {
+    padding: 8px 12px !important;
+    min-height: 54px !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+  }
+
+  .admin-header-left {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    width: auto !important;
+    min-width: 0 !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .admin-meta-info {
+    display: none !important;
+  }
+
+  .admin-header-right {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    width: auto !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .admin-header-right::-webkit-scrollbar {
+    display: none;
+  }
+
+  .admin-header-right .btn-apply-master {
+    padding: 0 12px !important;
+    min-height: 36px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+  }
+
+  .admin-header-right .btn-sm,
+  .admin-header-right a.btn {
+    padding: 0 10px !important;
+    min-height: 36px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap !important;
+  }
+
+  /* Keep header ultra-clean on mobile: hide verbose import label button */
+  #btn-import-firestore {
+    display: none !important;
+  }
+
+  .admin-main {
+    padding: 14px 12px 96px !important;
+  }
+
+  .admin-footer {
+    padding-bottom: 84px !important;
+  }
+
+  .admin-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 80;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-top: 1px solid var(--border);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+    gap: 2px;
+  }
+
+  .admin-bottom-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    padding: 4px 2px;
+    transition: color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .admin-bottom-tab svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .admin-bottom-tab.active {
+    color: var(--accent);
+    background: rgba(215, 25, 33, 0.06);
+  }
+
+  /* Prevent horizontal overflow and stack grids cleanly */
+  .mq-grid-2,
+  .mq-grid-3,
+  .form-row,
+  .estetica-grid,
+  .products-toolbar,
+  .toolbar-actions {
+    grid-template-columns: 1fr !important;
+  }
+
+  .toolbar-row,
+  .section-header,
+  .cotizador-toolbar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+  }
+
+  .admin-toolbar,
+  .cotizador-header-card,
+  .estetica-card,
+  .mq-card,
+  .mq-section-card {
+    padding: 16px 14px !important;
+    border-radius: 18px !important;
+  }
+
+  .cotizador-subtabs,
+  .mq-status-tabs {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+
+  .stats-row {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 10px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Bottom-sheet modals & iOS-safe 16px inputs */
+  .modal-backdrop {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+
+  .modal-container {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 92vh !important;
+    border-radius: 24px 24px 0 0 !important;
+    margin: 0 !important;
+  }
+
+  .modal-header {
+    padding: 16px 18px !important;
+  }
+
+  .modal-body {
+    padding: 16px 18px !important;
+    max-height: 66vh !important;
+    overflow-y: auto !important;
+  }
+
+  .modal-footer {
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .modal-footer .btn {
+    flex: 1 1 auto !important;
+    min-height: 44px !important;
+  }
+
+  .admin-app input[type="text"],
+  .admin-app input[type="number"],
+  .admin-app input[type="email"],
+  .admin-app input[type="tel"],
+  .admin-app input[type="url"],
+  .admin-app input[type="password"],
+  .admin-app input[type="search"],
+  .admin-app select,
+  .admin-app textarea,
+  .modal-container input[type="text"],
+  .modal-container input[type="number"],
+  .modal-container input[type="email"],
+  .modal-container input[type="tel"],
+  .modal-container input[type="url"],
+  .modal-container select,
+  .modal-container textarea {
+    font-size: 16px !important;
+    min-height: 44px !important;
+  }
+
+  .btn,
+  .btn-sm,
+  .action-btn {
+    min-height: 40px;
+  }
+
+  .login-card {
+    padding: 28px 22px 24px !important;
+    border-radius: 24px !important;
+  }
+}

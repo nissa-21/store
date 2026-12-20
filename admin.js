@@ -2805,10 +2805,18 @@ function switchAdminSection(section) {
   if (btnEstetica) btnEstetica.classList.toggle("active", section === "estetica");
   if (btnPresupuestos) btnPresupuestos.classList.toggle("active", section === "presupuestos");
 
+  document.querySelectorAll(".admin-bottom-tab").forEach((el) => {
+    el.classList.toggle("active", el.getAttribute("data-section") === section);
+  });
+
   if (secProducts) secProducts.style.display = section === "products" ? "block" : "none";
   if (secCotizador) secCotizador.style.display = section === "cotizador" ? "block" : "none";
   if (secEstetica) secEstetica.style.display = section === "estetica" ? "block" : "none";
   if (secPresupuestos) secPresupuestos.style.display = section === "presupuestos" ? "block" : "none";
+
+  if (window.innerWidth <= 900) {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
 
   if (section === "products") {
     renderProductsList();

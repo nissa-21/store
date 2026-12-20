@@ -5406,3 +5406,384 @@ footer {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ==========================================================================
+   NISSA PRECISION LAB — STOREFRONT VISUAL POLISH LAYER
+   Cohesive depth, typography balance, tabular numerals & refined micro-motion
+   ========================================================================== */
+
+:root {
+  --nissa-ink: #0a0a0b;
+  --nissa-canvas: #f4f4f6;
+  --nissa-card: #ffffff;
+  --nissa-muted: #5c5c66;
+  --nissa-border: rgba(10, 10, 11, 0.08);
+  --nissa-border-strong: rgba(10, 10, 11, 0.14);
+  --nissa-accent: #d71921;
+  --nissa-shadow-soft: 0 1px 2px rgba(10, 10, 11, 0.03), 0 12px 32px rgba(10, 10, 11, 0.045);
+  --nissa-shadow-lift: 0 18px 42px rgba(10, 10, 11, 0.085);
+}
+
+html, body {
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ---- Refined Glass Header ---- */
+.header {
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: saturate(180%) blur(22px) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(22px) !important;
+  border-bottom: 1px solid var(--nissa-border) !important;
+}
+
+.header .nav a {
+  transition: color 0.16s ease, opacity 0.16s ease;
+}
+
+/* ---- Unified Full-Bleed Hero Banner ---- */
+.welcome-banner-section {
+  padding: 24px 24px 34px !important;
+}
+
+.welcome-banner-card {
+  position: relative !important;
+  display: block !important;
+  width: 100%;
+  max-width: 1220px;
+  min-height: 410px !important;
+  margin: 0 auto;
+  border-radius: 28px !important;
+  border: 1px solid var(--nissa-border) !important;
+  box-shadow: var(--nissa-shadow-lift) !important;
+  overflow: hidden !important;
+  background: #0a0a0b !important;
+}
+
+.welcome-media-stage {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: #0a0a0b !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  z-index: 1;
+}
+
+.welcome-media-stage .tech-crosshair {
+  display: none !important;
+}
+
+.welcome-banner-img {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  object-position: 62% center !important;
+  border: none !important;
+  border-radius: 0 !important;
+  transform: scale(1);
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.welcome-banner-card:hover .welcome-banner-img {
+  transform: scale(1.025) !important;
+}
+
+.welcome-media-caption {
+  position: absolute !important;
+  left: auto !important;
+  right: 24px !important;
+  bottom: 22px !important;
+  z-index: 3;
+  background: rgba(10, 10, 11, 0.56) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: none !important;
+  backdrop-filter: saturate(160%) blur(12px) !important;
+  -webkit-backdrop-filter: saturate(160%) blur(12px) !important;
+  font-size: 10.5px !important;
+  padding: 6px 12px !important;
+}
+
+.welcome-banner-overlay {
+  position: relative !important;
+  z-index: 2 !important;
+  width: 100% !important;
+  min-height: 410px !important;
+  padding: 48px 54px !important;
+  display: flex !important;
+  align-items: center !important;
+  background: linear-gradient(
+    90deg,
+    rgba(10, 10, 11, 0.9) 0%,
+    rgba(10, 10, 11, 0.76) 44%,
+    rgba(10, 10, 11, 0.36) 76%,
+    rgba(10, 10, 11, 0.18) 100%
+  ) !important;
+}
+
+.welcome-banner-container {
+  max-width: 580px !important;
+  padding: 0 !important;
+  gap: 12px !important;
+}
+
+.welcome-badge {
+  color: #ff6b72 !important;
+}
+
+.welcome-banner-title {
+  color: #ffffff !important;
+  font-size: clamp(32px, 4.4vw, 54px) !important;
+  text-wrap: balance;
+  letter-spacing: -0.04em !important;
+  line-height: 1.03 !important;
+}
+
+.welcome-banner-subtitle {
+  color: rgba(255, 255, 255, 0.86) !important;
+  text-wrap: pretty;
+  max-width: 510px;
+  line-height: 1.5 !important;
+}
+
+.welcome-slogan-line {
+  color: rgba(255, 255, 255, 0.72) !important;
+  border-left-color: #d71921 !important;
+}
+
+.btn-banner-primary {
+  background: #ffffff !important;
+  color: #0a0a0b !important;
+  border-color: #ffffff !important;
+  border-radius: 980px !important;
+  font-weight: 700 !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  transition: transform 0.16s ease, background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease !important;
+}
+
+.btn-banner-primary:hover {
+  background: var(--nissa-accent) !important;
+  border-color: var(--nissa-accent) !important;
+  color: #ffffff !important;
+  transform: translateY(-1px);
+}
+
+.btn-banner-secondary {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 980px !important;
+  font-weight: 700 !important;
+  transition: transform 0.16s ease, background-color 0.16s ease !important;
+}
+
+.btn-banner-secondary:hover {
+  background: rgba(255, 255, 255, 0.24) !important;
+  transform: translateY(-1px);
+}
+
+.nissa-lab-strip {
+  margin-top: 20px !important;
+}
+
+@media (max-width: 900px) {
+  .welcome-banner-card {
+    min-height: 360px !important;
+    border-radius: 24px !important;
+  }
+
+  .welcome-banner-overlay {
+    min-height: 360px !important;
+    padding: 36px 28px !important;
+    background: linear-gradient(
+      180deg,
+      rgba(10, 10, 11, 0.68) 0%,
+      rgba(10, 10, 11, 0.8) 55%,
+      rgba(10, 10, 11, 0.92) 100%
+    ) !important;
+  }
+
+  .welcome-banner-img {
+    object-position: center !important;
+  }
+
+  .welcome-media-caption {
+    display: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .welcome-banner-section {
+    padding: 16px 12px 24px !important;
+  }
+
+  .welcome-banner-card {
+    min-height: 0 !important;
+    border-radius: 22px !important;
+  }
+
+  .welcome-banner-overlay {
+    min-height: 0 !important;
+    padding: 30px 20px 26px !important;
+    background: linear-gradient(
+      180deg,
+      rgba(10, 10, 11, 0.62) 0%,
+      rgba(10, 10, 11, 0.82) 52%,
+      rgba(10, 10, 11, 0.94) 100%
+    ) !important;
+  }
+
+  .welcome-banner-container {
+    gap: 10px !important;
+  }
+
+  .welcome-banner-title {
+    font-size: clamp(28px, 8.2vw, 36px) !important;
+  }
+
+  .welcome-banner-subtitle {
+    font-size: 14.5px !important;
+  }
+
+  .nissa-lab-strip {
+    margin-top: 14px !important;
+  }
+}
+
+/* ---- Specialty Lab Strip ---- */
+.nissa-lab-card {
+  background: var(--nissa-card) !important;
+  border: 1px solid var(--nissa-border) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--nissa-shadow-soft) !important;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+.nissa-lab-card:hover {
+  transform: translateY(-3px) !important;
+  border-color: var(--nissa-border-strong) !important;
+  box-shadow: var(--nissa-shadow-lift) !important;
+}
+
+.nissa-lab-num {
+  font-family: 'Space Mono', ui-monospace, monospace !important;
+  font-variant-numeric: tabular-nums !important;
+  letter-spacing: 0.06em !important;
+}
+
+.nissa-lab-title {
+  letter-spacing: -0.025em !important;
+}
+
+/* ---- Cotizador Polish ---- */
+.re-card,
+.pm-card,
+.re-summary-card,
+.pm-pricing-card {
+  border-color: var(--nissa-border) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--nissa-shadow-soft) !important;
+}
+
+.re-price,
+.pm-final-price,
+.pm-orig-price,
+.pm-savings-amount,
+.product-price,
+.cart-total,
+.cart-item-price {
+  font-variant-numeric: tabular-nums !important;
+}
+
+.re-btn-cat,
+.category {
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.12s ease !important;
+}
+
+.re-btn-cat:active,
+.category:active {
+  transform: scale(0.97);
+}
+
+/* ---- Product Grid Uniformity & Lift ---- */
+.product-card {
+  background: var(--nissa-card) !important;
+  border: 1px solid var(--nissa-border) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--nissa-shadow-soft) !important;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease !important;
+  overflow: hidden;
+}
+
+.product-card:hover {
+  transform: translateY(-4px) !important;
+  border-color: var(--nissa-border-strong) !important;
+  box-shadow: var(--nissa-shadow-lift) !important;
+}
+
+.product-card .product-image {
+  background: #f8f8fa;
+}
+
+/* ---- Info Cards & Reviews Polish ---- */
+.info-card {
+  background: var(--nissa-card) !important;
+  border: 1px solid var(--nissa-border) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--nissa-shadow-soft) !important;
+  transition: transform 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.info-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--nissa-shadow-lift) !important;
+}
+
+/* ---- Cart Drawer Polish ---- */
+.cart {
+  border-left: 1px solid var(--nissa-border) !important;
+  box-shadow: -20px 0 60px rgba(10, 10, 11, 0.12) !important;
+}
+
+.checkout-button {
+  border-radius: 980px !important;
+  font-weight: 700 !important;
+  min-height: 48px !important;
+}
+
+/* ---- Footer Polish ---- */
+.footer {
+  border-top: 1px solid var(--nissa-border);
+}
+
+/* ---- Mobile Storefront Ergonomics ---- */
+@media (max-width: 640px) {
+  .welcome-banner-card {
+    border-radius: 22px !important;
+  }
+
+  .nissa-lab-card {
+    border-radius: 18px !important;
+  }
+
+  .product-card {
+    border-radius: 18px !important;
+  }
+
+  .re-btn-cat,
+  .category {
+    min-height: 40px;
+  }
+}
