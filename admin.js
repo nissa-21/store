@@ -144,90 +144,46 @@ let mqFormDraft = {
 // Firebase Auth state (verified dynamically via Firebase SDK)
 let isSessionAuthenticated = false;
 let currentAdminUser = null;
+let currentAdminHasAccess = false;
 
 function isAuthenticated() {
   return isSessionAuthenticated && Boolean(currentAdminUser);
 }
 
-async function handleLogin(e) {
-  if (e && typeof e.preventDefault === "function") e.preventDefault();
-  const emailInput = document.getElementById("admin-email");
-  const passInput = document.getElementById("admin-pass");
+async function handleGoogleLogin() {
   const errorMsg = document.getElementById("login-error");
-  const successMsg = document.getElementById("login-success");
-  const submitBtn = document.getElementById("login-submit-btn");
-  if (!emailInput || !passInput) return;
-
-  const email = String(emailInput.value || "").trim();
-  const password = String(passInput.value || "");
+  const btn = document.getElementById("btn-google-login");
+  const btnText = document.getElementById("btn-google-login-text");
   if (errorMsg) errorMsg.style.display = "none";
-  if (successMsg) successMsg.style.display = "none";
-  if (!email || !password) return;
 
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.textContent = "Verificando acceso...";
-  }
+  if (btn) btn.disabled = true;
+  if (btnText) btnText.textContent = "Conectando con Google...";
 
   try {
     const fb = await getGithubQuotesModule();
-    const res = await fb.signIn(email, password);
-    currentAdminUser = res.user;
-    isSessionAuthenticated = true;
-    passInput.value = "";
-    showAdminApp();
-    if (!res.isVerified) {
-      showAlert("⚠️ Tu correo administrador aún no está verificado. Usá el aviso superior para verificarlo y habilitar Firestore.");
+    const res = await fb.signInWithGoogle();
+    if (res && res.redirecting) {
+      return;
     }
+    currentAdminUser = res.user;
+    currentAdminHasAccess = Boolean(res.isAdmin);
+    isSessionAuthenticated = true;
+    showAdminApp();
   } catch (err) {
     isSessionAuthenticated = false;
     currentAdminUser = null;
+    currentAdminHasAccess = false;
     if (errorMsg) {
       const fb = window.NissaAdminFirebase;
       const friendly = fb && typeof fb.formatAuthError === "function"
         ? fb.formatAuthError(err)
-        : (err && err.message ? err.message : "No se pudo iniciar sesión.");
+        : (err && err.message ? err.message : "No se pudo iniciar sesión con Google.");
       errorMsg.style.display = "block";
       errorMsg.textContent = "⚠️ " + friendly;
     }
-    passInput.value = "";
-    passInput.focus();
   } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = "Ingresar al Panel ➔";
-    }
-  }
-}
-
-async function handleForgotAdminPassword() {
-  const emailInput = document.getElementById("admin-email");
-  const errorMsg = document.getElementById("login-error");
-  const successMsg = document.getElementById("login-success");
-  const email = String(emailInput ? emailInput.value : "").trim();
-  if (errorMsg) errorMsg.style.display = "none";
-  if (successMsg) successMsg.style.display = "none";
-  if (!email) {
-    if (errorMsg) {
-      errorMsg.style.display = "block";
-      errorMsg.textContent = "⚠️ Ingresá primero tu correo electrónico para enviarte el enlace de recuperación.";
-    }
-    if (emailInput) emailInput.focus();
-    return;
-  }
-  try {
-    const fb = await getGithubQuotesModule();
-    await fb.sendResetPassword(email);
-    if (successMsg) {
-      successMsg.style.display = "block";
-      successMsg.textContent = "✓ Te enviamos un correo para restablecer tu contraseña.";
-    }
-  } catch (err) {
-    if (errorMsg) {
-      const fb = window.NissaAdminFirebase;
-      errorMsg.style.display = "block";
-      errorMsg.textContent = "⚠️ " + (fb ? fb.formatAuthError(err) : "No se pudo enviar el correo de recuperación.");
-    }
+    if (btn) btn.disabled = false;
+    if (btnText) btnText.textContent = "Continuar con Google";
   }
 }
 
@@ -235,6 +191,7 @@ async function handleLogout() {
   if (confirm("¿Estás seguro de que deseás cerrar la sesión del panel?")) {
     isSessionAuthenticated = false;
     currentAdminUser = null;
+    currentAdminHasAccess = false;
     stopManualQuotesSubscription();
     if (typeof closeQuoteDossierModal === "function") closeQuoteDossierModal();
     if (typeof closeEditManualQuoteModal === "function") closeEditManualQuoteModal();
@@ -242,69 +199,12 @@ async function handleLogout() {
       const fb = await getGithubQuotesModule();
       await fb.signOut();
     } catch (e) {}
-    const input = document.getElementById("admin-pass");
-    if (input) input.value = "";
     showLoginScreen();
   }
 }
 
-function togglePassVisibility(inputId) {
-  const el = document.getElementById(inputId);
-  if (!el) return;
-  el.type = el.type === "password" ? "text" : "password";
-}
-
 if (typeof window !== "undefined") {
-  window.handleLogin = handleLogin;
-  window.handleForgotAdminPassword = handleForgotAdminPassword;
-  window.togglePassVisibility = togglePassVisibility;
-}
-
-function openPassChangeModal() {
-  const modal = document.getElementById("pass-modal");
-  const err = document.getElementById("pass-error");
-  if (err) err.style.display = "none";
-  if (modal) modal.style.display = "flex";
-}
-
-function closePassModal() {
-  const modal = document.getElementById("pass-modal");
-  if (modal) modal.style.display = "none";
-}
-
-async function saveNewPass(e) {
-  if (e) e.preventDefault();
-  const newPass = document.getElementById("new-pass").value;
-  const confirmPass = document.getElementById("confirm-pass").value;
-  const err = document.getElementById("pass-error");
-
-  if (!newPass || newPass.length < 6) {
-    if (err) {
-      err.style.display = "block";
-      err.textContent = "La contraseña debe tener al menos 6 caracteres.";
-    }
-    return;
-  }
-  if (newPass !== confirmPass) {
-    if (err) {
-      err.style.display = "block";
-      err.textContent = "Las contraseñas no coinciden.";
-    }
-    return;
-  }
-
-  try {
-    const fb = await getGithubQuotesModule();
-    await fb.changePassword(newPass);
-    closePassModal();
-    showAlert("✓ Contraseña actualizada correctamente en Firebase Auth.");
-  } catch (error) {
-    if (err) {
-      err.style.display = "block";
-      const fb = window.NissaAdminFirebase;
-      err.textContent = fb ? fb.formatAuthError(error) : "No se pudo actualizar la contraseña. Volvé a iniciar sesión e intentá nuevamente.";
-    }
-  }
+  window.handleGoogleLogin = handleGoogleLogin;
 }
 
 // ========================================================
@@ -313,19 +213,44 @@ async function saveNewPass(e) {
 function initAdminOnLoad() {
   showLoginScreen();
   getGithubQuotesModule()
-    .then((fb) => {
+    .then(async (fb) => {
+      try {
+        await fb.consumeRedirectResult();
+      } catch (err) {
+        const errorMsg = document.getElementById("login-error");
+        if (errorMsg) {
+          const friendly = typeof fb.formatAuthError === "function"
+            ? fb.formatAuthError(err)
+            : (err && err.message ? err.message : "No se pudo iniciar sesión con Google.");
+          errorMsg.style.display = "block";
+          errorMsg.textContent = "⚠️ " + friendly;
+        }
+      }
+
       fb.onAuthStateChanged(async (user) => {
         if (user) {
-          const isAllowed = fb.isConfiguredAdminEmail(user) || (await fb.checkIsAdminUser(user));
-          if (isAllowed) {
+          const hasAdminAccess = await fb.checkIsAdminUser(user);
+          const isAllowedVerified = (fb.isConfiguredAdminEmail(user) && user.emailVerified) || hasAdminAccess;
+          if (isAllowedVerified) {
             currentAdminUser = user;
+            currentAdminHasAccess = true;
             isSessionAuthenticated = true;
             showAdminApp();
             return;
           }
+          const rejectedEmail = user.email || "";
+          const wasUnverifiedAdmin = fb.isConfiguredAdminEmail(user) && !user.emailVerified;
           await fb.signOut().catch(() => {});
+          const errorMsg = document.getElementById("login-error");
+          if (errorMsg && rejectedEmail) {
+            errorMsg.style.display = "block";
+            errorMsg.textContent = wasUnverifiedAdmin
+              ? "⚠️ Iniciá sesión con tu cuenta de Google para validar el acceso administrador automáticamente."
+              : `⚠️ La cuenta ${rejectedEmail} no tiene permisos de administrador. Iniciá sesión con ${fb.ADMIN_EMAIL}.`;
+          }
         }
         currentAdminUser = null;
+        currentAdminHasAccess = false;
         isSessionAuthenticated = false;
         showLoginScreen();
       });
@@ -369,105 +294,6 @@ function showAdminApp() {
   try { checkDraftStatus(); } catch (e) {}
   try { updateCountsBadge(); } catch (e) {}
   try { setupDropzoneAndPasteEvents(); } catch (e) {}
-  try { renderAdminVerificationBanner(); } catch (e) {}
-}
-
-function renderAdminVerificationBanner() {
-  const app = document.getElementById("admin-app");
-  if (!app) return;
-  let banner = document.getElementById("admin-verify-banner");
-  const fb = window.NissaAdminFirebase;
-  const needsVerify = Boolean(
-    currentAdminUser &&
-    fb &&
-    typeof fb.isConfiguredAdminEmail === "function" &&
-    fb.isConfiguredAdminEmail(currentAdminUser) &&
-    !currentAdminUser.emailVerified
-  );
-  if (!needsVerify) {
-    if (banner) banner.remove();
-    return;
-  }
-  if (!banner) {
-    banner = document.createElement("div");
-    banner.id = "admin-verify-banner";
-    banner.style.cssText =
-      "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin:14px 20px 0;padding:12px 16px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:13px;line-height:1.45;z-index:20;";
-    const main = app.querySelector("main") || app.firstElementChild;
-    if (main && main.parentNode === app) {
-      app.insertBefore(banner, main);
-    } else {
-      app.prepend(banner);
-    }
-  }
-  const safeEmail = escapeHtml(currentAdminUser.email || "");
-  banner.innerHTML = `
-    <div style="flex:1;min-width:220px;">
-      <strong>Verificación requerida para guardar en Firestore:</strong> tu correo <code>${safeEmail}</code> figura como no verificado. Verificalo y asegurate de haber publicado <code>firestore.rules</code> en Firebase Console → Firestore Database → Reglas.
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button type="button" id="btn-admin-send-verify" style="padding:7px 12px;border-radius:8px;border:none;background:#b91c1c;color:#ffffff;font-weight:700;font-size:12px;cursor:pointer;" onclick="sendAdminVerificationEmail()">📧 Enviar correo de verificación</button>
-      <button type="button" id="btn-admin-reload-verify" style="padding:7px 12px;border-radius:8px;border:1px solid #fca5a5;background:#ffffff;color:#991b1b;font-weight:700;font-size:12px;cursor:pointer;" onclick="refreshAdminVerificationStatus()">✓ Ya lo verifiqué</button>
-    </div>
-  `;
-}
-
-async function sendAdminVerificationEmail() {
-  const btn = document.getElementById("btn-admin-send-verify");
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = "Enviando...";
-  }
-  try {
-    const fb = await getGithubQuotesModule();
-    await fb.sendVerification();
-    showAlert("✓ Te enviamos el enlace de verificación a tu correo. Abrilo y luego hacé clic en «Ya lo verifiqué».");
-  } catch (err) {
-    const fb = window.NissaAdminFirebase;
-    const msg = fb && typeof fb.formatAuthError === "function"
-      ? fb.formatAuthError(err)
-      : "No se pudo enviar el correo de verificación.";
-    showAlert("⚠️ " + msg);
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "📧 Enviar correo de verificación";
-    }
-  }
-}
-
-async function refreshAdminVerificationStatus() {
-  const btn = document.getElementById("btn-admin-reload-verify");
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = "Comprobando...";
-  }
-  try {
-    const fb = await getGithubQuotesModule();
-    const updatedUser = await fb.reloadUser();
-    if (updatedUser) {
-      currentAdminUser = updatedUser;
-    }
-    renderAdminVerificationBanner();
-    if (updatedUser && updatedUser.emailVerified) {
-      showAlert("✓ ¡Correo verificado! Ya podés crear y administrar presupuestos en Firestore.");
-      try { loadInitialManualQuotes(); } catch (e) {}
-    } else {
-      showAlert("⚠️ Tu correo todavía figura sin verificar. Confirmá el enlace que llegó a tu mail e intentá de nuevo.");
-    }
-  } catch (err) {
-    showAlert("⚠️ No se pudo comprobar el estado de verificación.");
-  } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "✓ Ya lo verifiqué";
-    }
-  }
-}
-
-if (typeof window !== "undefined") {
-  window.sendAdminVerificationEmail = sendAdminVerificationEmail;
-  window.refreshAdminVerificationStatus = refreshAdminVerificationStatus;
 }
 
 function loadInitialProducts() {
@@ -6477,12 +6303,8 @@ if (typeof window !== "undefined") {
 // ========================================================
 // ASIGNACIÓN GLOBAL A WINDOW PARA INVOCACIONES INLINE
 // ========================================================
-window.handleLogin = handleLogin;
+window.handleGoogleLogin = handleGoogleLogin;
 window.handleLogout = handleLogout;
-window.togglePassVisibility = togglePassVisibility;
-window.openPassChangeModal = openPassChangeModal;
-window.closePassModal = closePassModal;
-window.saveNewPass = saveNewPass;
 window.applyAllModifications = applyAllModifications;
 
 // Tienda y Productos
