@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./admin.css">
-  <script src="./githubQuotes.js"></script>
+  <script src="./adminFirebase.bundle.js"></script>
 </head>
 <body>
 
@@ -28,24 +28,35 @@
 
       <div style="background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #475569; margin-bottom: 20px; text-align: left; display: flex; align-items: center; gap: 8px;">
         <span style="font-size: 16px;">🔒</span>
-        <span><strong>Paso de seguridad obligatorio:</strong> Ingresá la contraseña para acceder al panel.</span>
+        <span><strong>Acceso seguro con Firebase Auth:</strong> Ingresá tu correo y contraseña de administrador.</span>
       </div>
 
       <form id="login-form" class="login-form" onsubmit="handleLogin(event)">
         <div class="form-group">
-          <label for="admin-pass">Contraseña de administrador:</label>
+          <label for="admin-email">Correo electrónico:</label>
+          <input type="email" id="admin-email" placeholder="org.nissa@gmail.com" autocomplete="email" required autofocus>
+        </div>
+
+        <div class="form-group">
+          <label for="admin-pass">Contraseña:</label>
           <div class="input-with-action">
-            <input type="password" id="admin-pass" placeholder="Ingresá la contraseña..." autocomplete="off" required autofocus>
+            <input type="password" id="admin-pass" placeholder="Ingresá tu contraseña..." autocomplete="current-password" required>
             <button type="button" class="btn-toggle-pass" onclick="togglePassVisibility('admin-pass')">👁️</button>
           </div>
         </div>
 
         <div id="login-error" class="error-msg" style="display: none;">
-          ⚠️ Contraseña incorrecta. Por favor volvé a intentarlo.
+          ⚠️ Correo o contraseña incorrectos. Por favor volvé a intentarlo.
         </div>
+
+        <div id="login-success" style="display: none; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; padding: 10px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; margin-bottom: 12px;"></div>
 
         <button type="submit" id="login-submit-btn" class="btn btn-primary btn-block">
           Ingresar al Panel ➔
+        </button>
+
+        <button type="button" class="btn btn-ghost btn-block" style="margin-top: 8px; font-size: 12.5px;" onclick="handleForgotAdminPassword()">
+          Olvidé mi contraseña
         </button>
       </form>
 
@@ -101,12 +112,12 @@
           <button type="button" class="btn btn-apply-master" onclick="applyAllModifications()" id="btn-apply-all-modifications">
             ✓ Aplicar modificaciones
           </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="importAllToFirestore()" id="btn-import-firestore" title="Importar catálogo, tarifas y estética actuales a Firestore en 1 clic">
+            ☁️ Importar a Firebase
+          </button>
           <a href="/" target="_blank" class="btn btn-outline btn-sm" title="Ver tienda pública">
             👁️ Tienda
           </a>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="openGithubModal()" title="Configurar acceso y token de publicación">
-            ⚙️ Conexión
-          </button>
           <button type="button" class="btn btn-ghost btn-sm" onclick="openPassChangeModal()" title="Cambiar clave de acceso">
             🔑 Clave
           </button>
@@ -279,7 +290,7 @@
           <div class="admin-sector-header">
             <div>
               <h1>Presupuestos a mano</h1>
-              <p>Creá un presupuesto personalizado, enviale el link al cliente y recibí su aceptación con sus datos, clave/PIN o patrón y seguimiento técnico vía GitHub.</p>
+              <p>Creá un presupuesto personalizado, compartí el enlace privado sin login y recibí la aceptación y el seguimiento en tiempo real mediante Firebase Firestore.</p>
             </div>
             <div id="mq-header-actions" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="btn btn-secondary btn-sm" id="mq-sync-btn" onclick="refreshManualQuotesFromGithub()">

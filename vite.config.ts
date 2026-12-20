@@ -416,8 +416,9 @@ export default defineConfig(() => {
             'reviews.js',
             'banner-nissa.jpg',
             'version.json',
-            'githubQuotes.js',
             'presupuestoPage.bundle.js',
+            'storefrontFirebase.bundle.js',
+            'adminFirebase.bundle.js',
           ];
           for (const file of runtimeFiles) {
             const src = pathMod.resolve(__dirname, file);

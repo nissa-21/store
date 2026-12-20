@@ -1,88 +1,420 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Global safety net — default deny
     match /{document=**} {
       allow read, write: if false;
+    }
+
+    // ---------- Helpers ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
     }
 
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function incoming() {
-      return request.resource.data;
+    function isValidShareToken(token) {
+      return token is string && token.size() >= 20 && token.size() <= 64 && token.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function isValidManualQuote(data) {
-      return data.keys().hasAll([
-          'quoteNumber',
-          'deviceModel',
-          'repairTitle',
-          'estimatedPrice',
-          'currency',
-          'requireDeviceAccess',
-          'status'
-        ]) &&
-        data.quoteNumber is string && data.quoteNumber.size() >= 3 && data.quoteNumber.size() <= 40 &&
-        (!('deviceBrand' in data) || (data.deviceBrand is string && data.deviceBrand.size() <= 60)) &&
-        data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 120 &&
-        data.repairTitle is string && data.repairTitle.size() >= 1 && data.repairTitle.size() <= 180 &&
-        (!('diagnosis' in data) || (data.diagnosis is string && data.diagnosis.size() <= 1200)) &&
-        data.estimatedPrice is number && data.estimatedPrice >= 0 && data.estimatedPrice <= 100000000 &&
-        data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8 &&
-        (!('warrantyText' in data) || (data.warrantyText is string && data.warrantyText.size() <= 200)) &&
-        (!('estimatedTime' in data) || (data.estimatedTime is string && data.estimatedTime.size() <= 80)) &&
-        (!('notesForClient' in data) || (data.notesForClient is string && data.notesForClient.size() <= 1000)) &&
-        data.requireDeviceAccess is bool &&
-        data.status in ['pendiente', 'aceptado', 'en_revision', 'en_reparacion', 'listo', 'entregado', 'cancelado'];
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'org.nissa@gmail.com';
     }
 
-    function isValidQuoteSubmission(data, quoteId) {
-      return data.keys().hasAll([
-          'quoteId',
-          'customerName',
-          'customerPhone',
-          'unlockMethod',
-          'acceptedTerms'
-        ]) &&
-        data.quoteId is string && data.quoteId == quoteId &&
-        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120 &&
-        data.customerPhone is string && data.customerPhone.size() >= 6 && data.customerPhone.size() <= 40 &&
-        (!('customerDni' in data) || (data.customerDni is string && data.customerDni.size() <= 30)) &&
-        (!('deviceColorOrImei' in data) || (data.deviceColorOrImei is string && data.deviceColorOrImei.size() <= 120)) &&
-        data.unlockMethod in ['pin', 'password', 'pattern', 'none'] &&
-        (!('unlockCode' in data) || (data.unlockCode is string && data.unlockCode.size() <= 64)) &&
-        (!('unlockPattern' in data) || (data.unlockPattern is list && data.unlockPattern.size() <= 9)) &&
-        (!('customerNotes' in data) || (data.customerNotes is string && data.customerNotes.size() <= 800)) &&
-        data.acceptedTerms == true;
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
     }
 
-    match /test/{docId} {
-      allow get: if docId == 'connection';
-      allow list, write: if false;
+    function isValidStatus(status) {
+      return status in [
+        'pendiente',
+        'aceptado',
+        'rechazado',
+        'equipo_recibido',
+        'en_diagnostico',
+        'en_revision',
+        'esperando_autorizacion',
+        'esperando_repuesto',
+        'en_reparacion',
+        'en_pruebas',
+        'reparacion_finalizada',
+        'listo',
+        'entregado',
+        'cancelado'
+      ];
     }
 
-    match /manualQuotes/{quoteId} {
-      allow get: if isValidId(quoteId);
-      allow list: if true;
-      allow create: if isValidId(quoteId) && isValidManualQuote(incoming());
-      allow update: if isValidId(quoteId) && isValidManualQuote(incoming());
-      allow delete: if isValidId(quoteId);
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
 
-      match /submissions/{submissionId} {
-        allow get, list: if isValidId(quoteId) && isValidId(submissionId);
-        allow create: if isValidId(quoteId) &&
-          isValidId(submissionId) &&
-          submissionId == 'clientData' &&
-          isValidQuoteSubmission(incoming(), quoteId);
-        allow update: if isValidId(quoteId) &&
-          isValidId(submissionId) &&
-          submissionId == 'clientData' &&
-          isValidQuoteSubmission(incoming(), quoteId);
-        allow delete: if isValidId(quoteId) && isValidId(submissionId);
+    function isOptionalTimestamp(data, key) {
+      return !(key in data) || data[key] == null || data[key] is timestamp || (data[key] is string && data[key].size() <= 64);
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'role', 'createdAt'])
+        && data.email is string && data.email.size() <= 160
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'createdAt', 'updatedAt'])
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isOptionalString(data, 'displayName', 120)
+        && isOptionalString(data, 'phone', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientQuoteRef(data, uid, token) {
+      return data.keys().hasAll(['shareToken', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['shareToken', 'ownerUid', 'createdAt'])
+        && data.shareToken == token
+        && data.ownerUid == uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCatalogProduct(data) {
+      return data.keys().hasAll(['id', 'name', 'category', 'price', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'category', 'tag', 'price', 'price3', 'price5', 'price20', 'image', 'images', 'description', 'features', 'specs', 'updatedAt'])
+        && data.id is number && data.id >= 0
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && isOptionalString(data, 'tag', 80)
+        && data.price is number && data.price >= 0
+        && (!('price3' in data) || (data.price3 is number && data.price3 >= 0))
+        && (!('price5' in data) || (data.price5 is number && data.price5 >= 0))
+        && (!('price20' in data) || (data.price20 is number && data.price20 >= 0))
+        && isOptionalString(data, 'image', 400)
+        && (!('images' in data) || (data.images is list && data.images.size() <= 20))
+        && isOptionalString(data, 'description', 4000)
+        && (!('features' in data) || (data.features is list && data.features.size() <= 40))
+        && (!('specs' in data) || data.specs is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSiteConfig(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly(['brand', 'theme', 'sectionOrder', 'navTabs', 'banner', 'cotizadorSection', 'tiendaSection', 'infoSection', 'reviewsSection', 'updatedAt'])
+        && (!('brand' in data) || data.brand is map)
+        && (!('theme' in data) || data.theme is map)
+        && (!('sectionOrder' in data) || (data.sectionOrder is list && data.sectionOrder.size() <= 30))
+        && (!('navTabs' in data) || (data.navTabs is list && data.navTabs.size() <= 30))
+        && (!('banner' in data) || data.banner is map)
+        && (!('cotizadorSection' in data) || data.cotizadorSection is map)
+        && (!('tiendaSection' in data) || data.tiendaSection is map)
+        && (!('infoSection' in data) || data.infoSection is map)
+        && (!('reviewsSection' in data) || data.reviewsSection is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCotizadorConfig(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly(['whatsapp', 'businessName', 'showTerms', 'termsText', 'warrantyAdjustments', 'multiRepairDiscounts', 'warrantyLabels', 'updatedAt'])
+        && isOptionalString(data, 'whatsapp', 40)
+        && isOptionalString(data, 'businessName', 120)
+        && (!('showTerms' in data) || data.showTerms is bool)
+        && isOptionalString(data, 'termsText', 2000)
+        && (!('warrantyAdjustments' in data) || data.warrantyAdjustments is map)
+        && (!('multiRepairDiscounts' in data) || data.multiRepairDiscounts is map)
+        && (!('warrantyLabels' in data) || data.warrantyLabels is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCotizadorBrandData(data) {
+      return data.keys().hasAll(['section', 'order', 'payload', 'updatedAt'])
+        && data.keys().hasOnly(['section', 'brand', 'order', 'payload', 'updatedAt'])
+        && data.section in ['celulares', 'consolas', 'joysticks', 'computadoras']
+        && isOptionalString(data, 'brand', 120)
+        && data.order is number && data.order >= 0
+        && data.payload is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateQuote(data) {
+      return data.keys().hasAll(['id', 'shareToken', 'quoteNumber', 'status', 'repairTitle', 'estimatedPrice', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'shareToken', 'quoteNumber', 'status',
+          'deviceCategory', 'deviceBrand', 'deviceModel', 'deviceSerialOrImei', 'deviceReceptionState',
+          'clientUid', 'clientFirstName', 'clientLastName', 'clientName', 'clientDni',
+          'clientPhone', 'clientWhatsapp', 'clientEmail', 'clientAddress',
+          'repairTitle', 'diagnosis', 'workToPerform', 'estimatedPrice', 'currency',
+          'warrantyText', 'estimatedTime', 'notesForClient', 'privateNotes', 'requireDeviceAccess',
+          'statusHistory', 'interventions', 'entryInspection', 'deliveryInspection', 'clientSubmission',
+          'rejectionReason', 'acceptedAt', 'rejectedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidShareToken(data.shareToken)
+        && data.quoteNumber is string && data.quoteNumber.size() >= 1 && data.quoteNumber.size() <= 40
+        && isValidStatus(data.status)
+        && isOptionalString(data, 'deviceCategory', 40)
+        && isOptionalString(data, 'deviceBrand', 100)
+        && isOptionalString(data, 'deviceModel', 160)
+        && isOptionalString(data, 'deviceSerialOrImei', 160)
+        && isOptionalString(data, 'deviceReceptionState', 500)
+        && isOptionalString(data, 'clientUid', 128)
+        && isOptionalString(data, 'clientFirstName', 80)
+        && isOptionalString(data, 'clientLastName', 80)
+        && isOptionalString(data, 'clientName', 160)
+        && isOptionalString(data, 'clientDni', 40)
+        && isOptionalString(data, 'clientPhone', 50)
+        && isOptionalString(data, 'clientWhatsapp', 50)
+        && isOptionalString(data, 'clientEmail', 160)
+        && isOptionalString(data, 'clientAddress', 240)
+        && data.repairTitle is string && data.repairTitle.size() >= 1 && data.repairTitle.size() <= 240
+        && isOptionalString(data, 'diagnosis', 2000)
+        && isOptionalString(data, 'workToPerform', 2000)
+        && data.estimatedPrice is number && data.estimatedPrice >= 0
+        && data.currency in ['ARS', 'USD']
+        && isOptionalString(data, 'warrantyText', 240)
+        && isOptionalString(data, 'estimatedTime', 160)
+        && isOptionalString(data, 'notesForClient', 2000)
+        && isOptionalString(data, 'privateNotes', 4000)
+        && (!('requireDeviceAccess' in data) || data.requireDeviceAccess is bool)
+        && (!('statusHistory' in data) || (data.statusHistory is list && data.statusHistory.size() <= 100))
+        && (!('interventions' in data) || (data.interventions is list && data.interventions.size() <= 100))
+        && (!('entryInspection' in data) || data.entryInspection == null || data.entryInspection is map)
+        && (!('deliveryInspection' in data) || data.deliveryInspection == null || data.deliveryInspection is map)
+        && (!('clientSubmission' in data) || data.clientSubmission == null || data.clientSubmission is map)
+        && isOptionalString(data, 'rejectionReason', 600)
+        && isOptionalTimestamp(data, 'acceptedAt')
+        && isOptionalTimestamp(data, 'rejectedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicQuote(data, token) {
+      return data.keys().hasAll(['shareToken', 'quoteId', 'quoteNumber', 'status', 'repairTitle', 'estimatedPrice', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'shareToken', 'quoteId', 'quoteNumber', 'status',
+          'deviceCategory', 'deviceBrand', 'deviceModel', 'deviceSerialOrImei', 'deviceReceptionState',
+          'repairTitle', 'diagnosis', 'workToPerform', 'estimatedPrice', 'currency',
+          'warrantyText', 'estimatedTime', 'notesForClient', 'requireDeviceAccess',
+          'clientUid', 'acceptedCustomerFirstName', 'rejectionReason',
+          'statusHistory', 'acceptedAt', 'rejectedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.shareToken == token
+        && isValidId(data.quoteId)
+        && data.quoteNumber is string && data.quoteNumber.size() >= 1 && data.quoteNumber.size() <= 40
+        && isValidStatus(data.status)
+        && isOptionalString(data, 'deviceCategory', 40)
+        && isOptionalString(data, 'deviceBrand', 100)
+        && isOptionalString(data, 'deviceModel', 160)
+        && isOptionalString(data, 'deviceSerialOrImei', 160)
+        && isOptionalString(data, 'deviceReceptionState', 500)
+        && data.repairTitle is string && data.repairTitle.size() >= 1 && data.repairTitle.size() <= 240
+        && isOptionalString(data, 'diagnosis', 2000)
+        && isOptionalString(data, 'workToPerform', 2000)
+        && data.estimatedPrice is number && data.estimatedPrice >= 0
+        && data.currency in ['ARS', 'USD']
+        && isOptionalString(data, 'warrantyText', 240)
+        && isOptionalString(data, 'estimatedTime', 160)
+        && isOptionalString(data, 'notesForClient', 2000)
+        && (!('requireDeviceAccess' in data) || data.requireDeviceAccess is bool)
+        && isOptionalString(data, 'clientUid', 128)
+        && isOptionalString(data, 'acceptedCustomerFirstName', 80)
+        && isOptionalString(data, 'rejectionReason', 600)
+        && (!('statusHistory' in data) || (data.statusHistory is list && data.statusHistory.size() <= 100))
+        && isOptionalTimestamp(data, 'acceptedAt')
+        && isOptionalTimestamp(data, 'rejectedAt')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuoteResponse(data, token) {
+      return data.keys().hasAll(['shareToken', 'quoteId', 'action', 'createdAt'])
+        && data.keys().hasOnly([
+          'shareToken', 'quoteId', 'action',
+          'customerFirstName', 'customerLastName', 'customerDni', 'customerPhone',
+          'customerEmail', 'customerAddress', 'deviceColorOrImei',
+          'unlockMethod', 'unlockCode', 'unlockPattern', 'unlockNotes',
+          'customerNotes', 'rejectionReason', 'acceptedTerms', 'submittedByUid', 'createdAt'
+        ])
+        && data.shareToken == token
+        && isValidId(data.quoteId)
+        && data.action in ['aceptar', 'rechazar']
+        && isOptionalString(data, 'customerFirstName', 80)
+        && isOptionalString(data, 'customerLastName', 80)
+        && isOptionalString(data, 'customerDni', 40)
+        && isOptionalString(data, 'customerPhone', 50)
+        && isOptionalString(data, 'customerEmail', 160)
+        && isOptionalString(data, 'customerAddress', 240)
+        && isOptionalString(data, 'deviceColorOrImei', 160)
+        && (!('unlockMethod' in data) || data.unlockMethod in ['none', 'pin', 'password', 'pattern'])
+        && isOptionalString(data, 'unlockCode', 80)
+        && (!('unlockPattern' in data) || (data.unlockPattern is list && data.unlockPattern.size() <= 9))
+        && isOptionalString(data, 'unlockNotes', 400)
+        && isOptionalString(data, 'customerNotes', 1000)
+        && isOptionalString(data, 'rejectionReason', 600)
+        && (!('acceptedTerms' in data) || data.acceptedTerms is bool)
+        && isOptionalString(data, 'submittedByUid', 128)
+        && (data.action == 'rechazar' || (
+          data.acceptedTerms == true
+          && 'customerFirstName' in data && data.customerFirstName.size() >= 2
+          && 'customerLastName' in data && data.customerLastName.size() >= 2
+          && 'customerPhone' in data && data.customerPhone.size() >= 6
+          && 'customerEmail' in data && data.customerEmail.size() >= 5
+        ))
+        && data.createdAt == request.time;
+    }
+
+    // ---------- Admins ----------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isAdmin() && isValidAdminRecord(incoming());
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // ---------- Users & Client Portal ----------
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && (
+          isAdmin() ||
+          (
+            isOwner(uid)
+            && incoming().uid == existing().uid
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+
+      match /quotes/{shareToken} {
+        allow get: if isValidId(uid) && isValidShareToken(shareToken) && (isOwner(uid) || isAdmin());
+        allow list: if isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow create: if isValidId(uid)
+          && isValidShareToken(shareToken)
+          && (isOwner(uid) || isAdmin())
+          && isValidClientQuoteRef(incoming(), uid, shareToken)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/publicQuotes/$(shareToken));
+        allow delete: if isValidId(uid) && isValidShareToken(shareToken) && (isOwner(uid) || isAdmin());
       }
+    }
+
+    // ---------- Public Storefront Catalog ----------
+    match /catalog/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create: if isValidId(productId) && isAdmin() && isValidCatalogProduct(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isAdmin() && isValidCatalogProduct(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // ---------- Public Site & Cotizador Configuration ----------
+    match /config/site {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidSiteConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /config/cotizador {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidCotizadorConfig(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /cotizadorBrands/{brandDocId} {
+      allow get: if isValidId(brandDocId);
+      allow list: if true;
+      allow create, update: if isValidId(brandDocId) && isAdmin() && isValidCotizadorBrandData(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(brandDocId) && isAdmin();
+    }
+
+    // ---------- Private Quotes (Admin Only) ----------
+    match /quotes/{quoteId} {
+      allow get: if isValidId(quoteId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(quoteId)
+        && isAdmin()
+        && isValidPrivateQuote(incoming())
+        && incoming().id == quoteId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(quoteId)
+        && isAdmin()
+        && isValidPrivateQuote(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(quoteId) && isAdmin();
+    }
+
+    // ---------- Public Quotes (Direct Private Link Only — NO list) ----------
+    match /publicQuotes/{shareToken} {
+      allow get: if isValidShareToken(shareToken);
+      allow list: if false;
+      allow create: if isValidShareToken(shareToken)
+        && isAdmin()
+        && isValidPublicQuote(incoming(), shareToken)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidShareToken(shareToken)
+        && isValidPublicQuote(incoming(), shareToken)
+        && (
+          (isAdmin() && incoming().shareToken == existing().shareToken && incoming().quoteId == existing().quoteId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time) ||
+          (
+            // Client one-time acceptance/rejection from private link (terminal lock after leaving 'pendiente')
+            existing().status == 'pendiente'
+            && incoming().status in ['aceptado', 'rechazado']
+            && incoming().shareToken == existing().shareToken
+            && incoming().quoteId == existing().quoteId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedAt', 'rejectedAt', 'acceptedCustomerFirstName', 'rejectionReason', 'statusHistory', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/quoteResponses/$(shareToken))
+          )
+        );
+      allow delete: if isValidShareToken(shareToken) && isAdmin();
+    }
+
+    // ---------- Write-only Client Acceptance/Rejection Responses (Admin Read Only) ----------
+    match /quoteResponses/{shareToken} {
+      allow get: if isValidShareToken(shareToken) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidShareToken(shareToken)
+        && isValidQuoteResponse(incoming(), shareToken)
+        && (!('submittedByUid' in incoming()) || (isSignedIn() && incoming().submittedByUid == request.auth.uid))
+        && exists(/databases/$(database)/documents/publicQuotes/$(shareToken))
+        && get(/databases/$(database)/documents/publicQuotes/$(shareToken)).data.status == 'pendiente';
+      allow update: if isValidShareToken(shareToken) && isAdmin();
+      allow delete: if isValidShareToken(shareToken) && isAdmin();
     }
   }
 }

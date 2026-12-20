@@ -4,47 +4,48 @@
 // ========================================================
 let githubQuotesMod = null;
 let githubQuotesLoadPromise = null;
+let mqRealtimeUnsubscribe = null;
 
 async function getGithubQuotesModule() {
   if (githubQuotesMod) return githubQuotesMod;
-  if (typeof window !== "undefined" && window.NissaGithubQuotes) {
-    githubQuotesMod = window.NissaGithubQuotes;
+  if (typeof window !== "undefined" && window.NissaAdminFirebase) {
+    githubQuotesMod = window.NissaAdminFirebase;
     return githubQuotesMod;
   }
   if (!githubQuotesLoadPromise) {
-    githubQuotesLoadPromise = import("./githubQuotes.js")
-      .then((mod) => {
-        githubQuotesMod = (typeof window !== "undefined" && window.NissaGithubQuotes) || mod;
-        return githubQuotesMod;
-      })
-      .catch((err1) => {
-        return import("./src/githubQuotes.ts")
-          .then((mod2) => {
-            githubQuotesMod = mod2;
-            return mod2;
-          })
-          .catch((err2) => {
-            githubQuotesLoadPromise = null;
-            throw err2 || err1;
-          });
-      });
+    githubQuotesLoadPromise = new Promise((resolve, reject) => {
+      let done = false;
+      const timer = setTimeout(() => {
+        if (!done) {
+          done = true;
+          githubQuotesLoadPromise = null;
+          reject(new Error("No se pudo inicializar Firebase. Recargá la página e intentá nuevamente."));
+        }
+      }, 10000);
+      const finish = (mod) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        githubQuotesMod = mod;
+        resolve(mod);
+      };
+      if (typeof window !== "undefined" && window.NissaAdminFirebase) {
+        finish(window.NissaAdminFirebase);
+        return;
+      }
+      window.addEventListener(
+        "nissa-admin-firebase-ready",
+        (ev) => finish((ev && ev.detail) || window.NissaAdminFirebase),
+        { once: true }
+      );
+    });
   }
   return githubQuotesLoadPromise;
 }
 
 function getQuotesRepoCfg() {
-  const cfg = typeof getGithubConfig === "function"
-    ? getGithubConfig()
-    : { owner: "nissa-21", repo: "store", branch: "main", token: "" };
-  return {
-    owner: cfg.owner,
-    repo: cfg.repo,
-    branch: cfg.branch,
-    token: cfg.token || "",
-  };
+  return { owner: "firebase", repo: "nissa-store-f4c91", branch: "firestore", token: "firebase" };
 }
-
-const DEFAULT_PASS = "nissa21";
 
 function safeLocalGet(key) {
   try { return window.localStorage.getItem(key); } catch (e) { return null; }
@@ -59,10 +60,9 @@ function safeSessionRemove(key) {
   try { window.sessionStorage.removeItem(key); } catch (e) {}
 }
 
-// Limpieza automática única y forzar clave nissa21
-(function checkAndPurgeOldTokenOnce() {
-  safeLocalSet("nissa_admin_pass", "nissa21");
-})();
+// Limpia cualquier contraseña local obsoleta de versiones anteriores
+safeLocalRemove("nissa_admin_pass");
+safeSessionRemove("nissa_admin_auth");
 
 // Normalizador seguro de tokens de GitHub (elimina espacios, comillas accidentales y prefijos)
 function sanitizeGithubToken(rawToken) {
@@ -141,51 +141,107 @@ let mqFormDraft = {
 };
 
 // ========================================================
-// Runtime authentication state (in-memory only).
-// Resets to false on every page visit, reload, or link navigation.
-// This strictly enforces the password prompt whenever the admin URL is opened.
+// Firebase Auth state (verified dynamically via Firebase SDK)
 let isSessionAuthenticated = false;
-
-function getStoredPassword() {
-  return "nissa21";
-}
+let currentAdminUser = null;
 
 function isAuthenticated() {
-  return isSessionAuthenticated;
+  return isSessionAuthenticated && Boolean(currentAdminUser);
 }
 
-function handleLogin(e) {
+async function handleLogin(e) {
   if (e && typeof e.preventDefault === "function") e.preventDefault();
-  const input = document.getElementById("admin-pass");
+  const emailInput = document.getElementById("admin-email");
+  const passInput = document.getElementById("admin-pass");
   const errorMsg = document.getElementById("login-error");
-  if (!input) return;
+  const successMsg = document.getElementById("login-success");
+  const submitBtn = document.getElementById("login-submit-btn");
+  if (!emailInput || !passInput) return;
 
-  const entered = String(input.value || "").trim();
+  const email = String(emailInput.value || "").trim();
+  const password = String(passInput.value || "");
+  if (errorMsg) errorMsg.style.display = "none";
+  if (successMsg) successMsg.style.display = "none";
+  if (!email || !password) return;
 
-  if (entered === "nissa21" || entered === DEFAULT_PASS) {
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Verificando acceso...";
+  }
+
+  try {
+    const fb = await getGithubQuotesModule();
+    const res = await fb.signIn(email, password);
+    currentAdminUser = res.user;
     isSessionAuthenticated = true;
-    safeSessionRemove("nissa_admin_auth");
-    if (errorMsg) errorMsg.style.display = "none";
-    input.value = ""; // Clear password from DOM
+    passInput.value = "";
     showAdminApp();
-  } else {
-    isSessionAuthenticated = false;
-    if (errorMsg) {
-      errorMsg.style.display = "block";
-      errorMsg.textContent = "⚠️ Contraseña incorrecta. Por favor volvé a intentarlo (la clave es nissa21).";
+    if (!res.isVerified) {
+      showAlert("⚠️ Recordá verificar tu correo administrador en Firebase Console para habilitar escrituras en Firestore.");
     }
-    input.value = "";
-    input.focus();
+  } catch (err) {
+    isSessionAuthenticated = false;
+    currentAdminUser = null;
+    if (errorMsg) {
+      const fb = window.NissaAdminFirebase;
+      const friendly = fb && typeof fb.formatAuthError === "function"
+        ? fb.formatAuthError(err)
+        : (err && err.message ? err.message : "No se pudo iniciar sesión.");
+      errorMsg.style.display = "block";
+      errorMsg.textContent = "⚠️ " + friendly;
+    }
+    passInput.value = "";
+    passInput.focus();
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Ingresar al Panel ➔";
+    }
   }
 }
 
-function handleLogout() {
+async function handleForgotAdminPassword() {
+  const emailInput = document.getElementById("admin-email");
+  const errorMsg = document.getElementById("login-error");
+  const successMsg = document.getElementById("login-success");
+  const email = String(emailInput ? emailInput.value : "").trim();
+  if (errorMsg) errorMsg.style.display = "none";
+  if (successMsg) successMsg.style.display = "none";
+  if (!email) {
+    if (errorMsg) {
+      errorMsg.style.display = "block";
+      errorMsg.textContent = "⚠️ Ingresá primero tu correo electrónico para enviarte el enlace de recuperación.";
+    }
+    if (emailInput) emailInput.focus();
+    return;
+  }
+  try {
+    const fb = await getGithubQuotesModule();
+    await fb.sendResetPassword(email);
+    if (successMsg) {
+      successMsg.style.display = "block";
+      successMsg.textContent = "✓ Te enviamos un correo para restablecer tu contraseña.";
+    }
+  } catch (err) {
+    if (errorMsg) {
+      const fb = window.NissaAdminFirebase;
+      errorMsg.style.display = "block";
+      errorMsg.textContent = "⚠️ " + (fb ? fb.formatAuthError(err) : "No se pudo enviar el correo de recuperación.");
+    }
+  }
+}
+
+async function handleLogout() {
   if (confirm("¿Estás seguro de que deseás cerrar la sesión del panel?")) {
     isSessionAuthenticated = false;
-    safeSessionRemove("nissa_admin_auth");
+    currentAdminUser = null;
     stopManualQuotesSubscription();
     if (typeof closeQuoteDossierModal === "function") closeQuoteDossierModal();
     if (typeof closeEditManualQuoteModal === "function") closeEditManualQuoteModal();
+    try {
+      const fb = await getGithubQuotesModule();
+      await fb.signOut();
+    } catch (e) {}
     const input = document.getElementById("admin-pass");
     if (input) input.value = "";
     showLoginScreen();
@@ -200,6 +256,7 @@ function togglePassVisibility(inputId) {
 
 if (typeof window !== "undefined") {
   window.handleLogin = handleLogin;
+  window.handleForgotAdminPassword = handleForgotAdminPassword;
   window.togglePassVisibility = togglePassVisibility;
 }
 
@@ -215,16 +272,16 @@ function closePassModal() {
   if (modal) modal.style.display = "none";
 }
 
-function saveNewPass(e) {
+async function saveNewPass(e) {
   if (e) e.preventDefault();
   const newPass = document.getElementById("new-pass").value;
   const confirmPass = document.getElementById("confirm-pass").value;
   const err = document.getElementById("pass-error");
 
-  if (!newPass || newPass.length < 4) {
+  if (!newPass || newPass.length < 6) {
     if (err) {
       err.style.display = "block";
-      err.textContent = "La contraseña debe tener al menos 4 caracteres.";
+      err.textContent = "La contraseña debe tener al menos 6 caracteres.";
     }
     return;
   }
@@ -236,28 +293,46 @@ function saveNewPass(e) {
     return;
   }
 
-  safeLocalSet("nissa_admin_pass", newPass);
-  closePassModal();
-  showAlert("✓ Contraseña actualizada correctamente.");
+  try {
+    const fb = await getGithubQuotesModule();
+    await fb.changePassword(newPass);
+    closePassModal();
+    showAlert("✓ Contraseña actualizada correctamente en Firebase Auth.");
+  } catch (error) {
+    if (err) {
+      err.style.display = "block";
+      const fb = window.NissaAdminFirebase;
+      err.textContent = fb ? fb.formatAuthError(error) : "No se pudo actualizar la contraseña. Volvé a iniciar sesión e intentá nuevamente.";
+    }
+  }
 }
 
 // ========================================================
-// 2. INICIALIZACIÓN DE LA APLICACIÓN
+// 2. INICIALIZACIÓN DE LA APLICACIÓN CON FIREBASE AUTH
 // ========================================================
 function initAdminOnLoad() {
-  // Asegurar siempre cierre de cualquier sesión previa y exigir contraseña obligatoria
-  safeSessionRemove("nissa_admin_auth");
-  if (isSessionAuthenticated) return;
   showLoginScreen();
-
-  const input = document.getElementById("admin-pass");
-  if (input && document.activeElement !== input && !input.value) {
-    setTimeout(() => {
-      if (!isSessionAuthenticated && document.activeElement !== input) {
-        input.focus();
-      }
-    }, 120);
-  }
+  getGithubQuotesModule()
+    .then((fb) => {
+      fb.onAuthStateChanged(async (user) => {
+        if (user) {
+          const isAllowed = fb.isConfiguredAdminEmail(user) || (await fb.checkIsAdminUser(user));
+          if (isAllowed) {
+            currentAdminUser = user;
+            isSessionAuthenticated = true;
+            showAdminApp();
+            return;
+          }
+          await fb.signOut().catch(() => {});
+        }
+        currentAdminUser = null;
+        isSessionAuthenticated = false;
+        showLoginScreen();
+      });
+    })
+    .catch(() => {
+      showLoginScreen();
+    });
 }
 
 if (document.readyState === "loading") {
@@ -6193,19 +6268,34 @@ async function applyAllModifications() {
       );
     }
 
-    if (!anyGithubSaved && !anyLocalSaved) {
-      if (!hasGithubConfig) {
-        openGithubModal();
-        const ghStatus = document.getElementById("gh-test-status");
-        if (ghStatus) {
-          ghStatus.className = "status-msg error";
-          ghStatus.style.display = "block";
-          ghStatus.textContent = "⚠️ Ingresá tu Token de conexión para aplicar y publicar las modificaciones en la tienda.";
-        }
-        showAlert("⚠️ Configurá tu Token en ⚙️ Conexión para publicar las modificaciones.");
-        return;
+    // Guardar también en Firebase Firestore (fuente principal en vivo)
+    let firestoreSaved = false;
+    try {
+      const fb = await getGithubQuotesModule();
+      if (hasCatalogDraft || publishAllFallback) {
+        await fb.saveCatalogProducts(currentProducts);
+        localStorage.removeItem("nissa_catalog_draft");
+        originalProductsBackup = JSON.parse(JSON.stringify(currentProducts));
+        if (!updatedSections.includes("Productos")) updatedSections.push("Productos");
+        firestoreSaved = true;
       }
-      throw new Error("No se pudo guardar en el servidor ni en GitHub. Verificá tu conexión.");
+      if (hasCotizadorDraft || publishAllFallback) {
+        await fb.saveCotizador(currentCotizador);
+        localStorage.removeItem("nissa_cotizador_draft");
+        originalCotizadorBackup = JSON.parse(JSON.stringify(currentCotizador));
+        if (!updatedSections.includes("Presupuestador")) updatedSections.push("Presupuestador");
+        firestoreSaved = true;
+      }
+      if (hasSiteDraft || publishAllFallback) {
+        await fb.saveSiteConfig(currentSiteConfig);
+        localStorage.removeItem("nissa_site_config_draft");
+        originalSiteConfigBackup = JSON.parse(JSON.stringify(currentSiteConfig));
+        if (!updatedSections.includes("Estética")) updatedSections.push("Estética");
+        firestoreSaved = true;
+      }
+    } catch (fbErr) {
+      console.error("Error guardando en Firestore:", fbErr);
+      throw new Error("No se pudieron guardar los cambios en Firestore. Verificá tu correo verificado y las reglas de seguridad.");
     }
 
     if (typeof window !== "undefined") {
@@ -6223,24 +6313,11 @@ async function applyAllModifications() {
 
     const photoNote = photosUploaded > 0 ? ` · ${photosUploaded} foto(s)` : "";
     const detailNote = updatedSections.length > 0 ? ` (${updatedSections.join(", ")}${photoNote})` : "";
-    if (anyGithubSaved) {
-      showAlert(`✓ ¡Modificaciones aplicadas y publicadas${detailNote}! Ya se reflejarán en celulares y PC sin caché viejo.`);
-    } else {
-      showAlert(`✓ ¡Modificaciones aplicadas en la tienda${detailNote}! (Para publicar también en GitHub Pages, cargá tu token en ⚙️ Conexión.)`);
+    if (firestoreSaved || anyGithubSaved || anyLocalSaved) {
+      showAlert(`✓ ¡Modificaciones guardadas en vivo en Firebase${detailNote}!`);
     }
   } catch (err) {
-    if (err && err.message === "UNAUTHORIZED_GITHUB") {
-      openGithubModal();
-      const ghStatus = document.getElementById("gh-test-status");
-      if (ghStatus) {
-        ghStatus.className = "status-msg error";
-        ghStatus.style.display = "block";
-        ghStatus.textContent = "⚠️ La clave de conexión expiró o no es válida. Ingresala nuevamente abajo.";
-      }
-      showAlert("⚠️ La clave de conexión expiró o no es válida. Actualizala en ⚙️ Conexión.");
-    } else {
-      showAlert("⚠️ No se pudieron aplicar algunas modificaciones: " + (err && err.message ? err.message : err));
-    }
+    showAlert("⚠️ No se pudieron aplicar algunas modificaciones: " + (err && err.message ? err.message : err));
   } finally {
     if (masterBtn) {
       masterBtn.disabled = false;
@@ -6248,6 +6325,41 @@ async function applyAllModifications() {
     }
     checkDraftStatus();
   }
+}
+
+async function importAllToFirestore() {
+  if (!confirm("¿Importar todo el catálogo, tarifas del presupuestador y estética actuales a Firebase Firestore? Esto actualizará los documentos en la nube.")) {
+    return;
+  }
+  const btn = document.getElementById("btn-import-firestore");
+  const prevText = btn ? btn.innerHTML : "☁️ Importar a Firebase";
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = "⏳ Importando...";
+  }
+  try {
+    if (!currentProducts || !currentProducts.length) loadInitialProducts();
+    if (!currentCotizador) loadInitialCotizador();
+    if (!currentSiteConfig) loadInitialSiteConfig();
+    const fb = await getGithubQuotesModule();
+    const res = await fb.importAllCurrentData({
+      products: currentProducts,
+      cotizador: currentCotizador,
+      siteConfig: currentSiteConfig,
+    });
+    showAlert(`✓ Importación completa: ${res.products} producto(s), cotizador y estética guardados en Firebase.`);
+  } catch (err) {
+    console.error("Error importando a Firestore:", err);
+    showAlert("⚠️ No se pudo importar a Firebase. Revisá que tu correo esté verificado y las reglas estén publicadas.");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = prevText;
+    }
+  }
+}
+if (typeof window !== "undefined") {
+  window.importAllToFirestore = importAllToFirestore;
 }
 
 // ========================================================
@@ -6548,12 +6660,25 @@ function getPublicStoreBaseUrl(useCurrentOrigin = false) {
   return `${origin}${basePath}`;
 }
 
+function resolveQuoteShareToken(quoteIdOrToken) {
+  const found = manualQuotesList.find(
+    (q) => String(q.id) === String(quoteIdOrToken) || String(q.shareToken) === String(quoteIdOrToken)
+  );
+  if (found && found.shareToken) return found.shareToken;
+  if (lastGeneratedQuoteObj && String(lastGeneratedQuoteObj.id) === String(quoteIdOrToken) && lastGeneratedQuoteObj.shareToken) {
+    return lastGeneratedQuoteObj.shareToken;
+  }
+  return quoteIdOrToken;
+}
+
 function buildManualQuoteShareUrl(quoteId) {
-  return `${getPublicStoreBaseUrl(false)}?q=${encodeURIComponent(quoteId)}`;
+  const token = resolveQuoteShareToken(quoteId);
+  return `${getPublicStoreBaseUrl(false)}?q=${encodeURIComponent(token)}`;
 }
 
 function buildManualQuotePreviewUrl(quoteId) {
-  return `${getPublicStoreBaseUrl(true)}?q=${encodeURIComponent(quoteId)}`;
+  const token = resolveQuoteShareToken(quoteId);
+  return `${getPublicStoreBaseUrl(true)}?q=${encodeURIComponent(token)}`;
 }
 
 function savePublicQuoteOrigin() {
@@ -6716,21 +6841,47 @@ function getClientReplyWhatsAppHref(info, q) {
 }
 
 function stopManualQuotesSubscription() {
-  // No persistent sockets used with GitHub REST API; reset transient loading flags.
+  if (mqRealtimeUnsubscribe) {
+    try { mqRealtimeUnsubscribe(); } catch (e) {}
+    mqRealtimeUnsubscribe = null;
+  }
   mqLoadingList = false;
 }
 
-async function refreshManualQuotesFromGithub(silent = false) {
-  const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    mqLoadingList = false;
-    mqListError = "";
-    if (activeAdminSection === "presupuestos") {
-      renderPresupuestosSection();
-    }
-    return [];
+function applyQuotesSnapshotToAdmin(items) {
+  manualQuotesList = Array.isArray(items) ? items : [];
+  mqListLoadedOnce = true;
+  quoteSubmissionsCache.clear();
+  quoteInternalCache.clear();
+  manualQuotesList.forEach((rec) => {
+    const k = String(rec.id);
+    quoteSubmissionsCache.set(k, {
+      loading: false,
+      loaded: true,
+      data: rec.clientSubmission || null,
+      error: "",
+    });
+    quoteInternalCache.set(k, {
+      loading: false,
+      loaded: true,
+      data: extractInternalFromRecord(rec),
+    });
+  });
+  if (activeAdminSection === "presupuestos") {
+    updateManualQuotesListDomOnly();
   }
+  if (activeDossierQuoteId) {
+    const exists = manualQuotesList.find((item) => String(item.id) === String(activeDossierQuoteId));
+    if (exists && activeDossierTab === "resumen") {
+      const noteInput = document.getElementById("dq-status-note");
+      if (!noteInput || document.activeElement !== noteInput) {
+        renderQuoteDossierModalBody();
+      }
+    }
+  }
+}
 
+async function refreshManualQuotesFromGithub(silent = false) {
   mqLoadingList = true;
   mqListError = "";
   const syncBtn = document.getElementById("mq-sync-btn");
@@ -6740,52 +6891,17 @@ async function refreshManualQuotesFromGithub(silent = false) {
   }
 
   try {
-    const gq = await getGithubQuotesModule();
-    const items = await gq.listManualQuotes(cfg);
-    manualQuotesList = Array.isArray(items) ? items : [];
-    mqListLoadedOnce = true;
-
-    quoteSubmissionsCache.clear();
-    quoteInternalCache.clear();
-    manualQuotesList.forEach((rec) => {
-      const k = String(rec.id);
-      quoteSubmissionsCache.set(k, {
-        loading: false,
-        loaded: true,
-        data: rec.clientSubmission || null,
-        error: "",
-      });
-      quoteInternalCache.set(k, {
-        loading: false,
-        loaded: true,
-        data: extractInternalFromRecord(rec),
-      });
-    });
-
-    if (activeAdminSection === "presupuestos") {
-      updateManualQuotesListDomOnly();
-    }
-    if (activeDossierQuoteId) {
-      const exists = manualQuotesList.find((item) => String(item.id) === String(activeDossierQuoteId));
-      if (exists && activeDossierTab === "resumen") {
-        const noteInput = document.getElementById("dq-status-note");
-        if (!noteInput || document.activeElement !== noteInput) {
-          renderQuoteDossierModalBody();
-        }
-      }
-    }
+    const fb = await getGithubQuotesModule();
+    const items = await fb.listManualQuotes();
+    applyQuotesSnapshotToAdmin(items);
     if (!silent) {
-      showAlert(`✓ ${manualQuotesList.length} presupuesto(s) sincronizados desde GitHub.`);
+      showAlert(`✓ ${manualQuotesList.length} presupuesto(s) sincronizados desde Firebase.`);
     }
     return manualQuotesList;
   } catch (err) {
-    mqListError = err instanceof Error ? err.message : "No se pudieron sincronizar los presupuestos desde GitHub.";
-    if (!silent) {
-      showAlert(`⚠️ ${mqListError}`);
-    }
-    if (activeAdminSection === "presupuestos") {
-      renderPresupuestosSection();
-    }
+    mqListError = err instanceof Error ? err.message : "No se pudieron sincronizar los presupuestos desde Firebase.";
+    if (!silent) showAlert(`⚠️ ${mqListError}`);
+    if (activeAdminSection === "presupuestos") renderPresupuestosSection();
     return manualQuotesList;
   } finally {
     mqLoadingList = false;
@@ -6798,7 +6914,18 @@ async function refreshManualQuotesFromGithub(silent = false) {
 }
 
 function loadInitialManualQuotes() {
+  stopManualQuotesSubscription();
   refreshManualQuotesFromGithub(true);
+  getGithubQuotesModule()
+    .then((fb) => {
+      if (typeof fb.subscribeManualQuotes === "function") {
+        mqRealtimeUnsubscribe = fb.subscribeManualQuotes(
+          (items) => applyQuotesSnapshotToAdmin(items),
+          () => {}
+        );
+      }
+    })
+    .catch(() => {});
 }
 
 function loadQuoteSubmissionIfNeeded(quoteId, force = false) {
@@ -7029,11 +7156,6 @@ async function handleSaveManualQuote(e) {
   syncManualQuoteFormDraft();
 
   const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    showAlert("⚠️ Primero configurá tu Token de GitHub en ⚙️ Conexión para guardar presupuestos.");
-    openGithubModal();
-    return;
-  }
 
   const deviceCategory = String(mqFormDraft.deviceCategory || "celulares").trim();
   const deviceBrand = String(mqFormDraft.deviceBrand || "").trim();
@@ -7106,7 +7228,7 @@ async function handleSaveManualQuote(e) {
     lastGeneratedQuoteObj = created;
     expandedManualQuotes.add(String(created.id));
     resetMqFormDraft();
-    showAlert(`✓ Presupuesto ${created.quoteNumber} guardado en GitHub. Copiá el link o envialo por WhatsApp.`);
+    showAlert(`✓ Presupuesto ${created.quoteNumber} guardado en Firebase. Copiá el link privado o envialo por WhatsApp.`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudo guardar el presupuesto.";
     showAlert(`⚠️ ${msg}`);
@@ -7151,10 +7273,6 @@ function copyQuotePin(val) {
 
 async function handleManualQuoteStatusChange(id, newStatus, optionalNote = "") {
   const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión para actualizar el estado.");
-    return;
-  }
   try {
     const gq = await getGithubQuotesModule();
     const updated = await gq.updateManualQuoteStatus(id, newStatus, optionalNote, cfg);
@@ -7186,10 +7304,6 @@ function cancelDeleteManualQuote(id) {
 async function confirmDeleteManualQuote(id) {
   pendingDeleteQuoteIds.delete(String(id));
   const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión para eliminar presupuestos.");
-    return;
-  }
   try {
     const gq = await getGithubQuotesModule();
     await gq.deleteManualQuote(id, cfg);
@@ -7206,7 +7320,7 @@ async function confirmDeleteManualQuote(id) {
     if (activeAdminSection === "presupuestos") {
       updateManualQuotesListDomOnly();
     }
-    showAlert("✓ Presupuesto eliminado de GitHub. Su enlace dejó de estar disponible.");
+    showAlert("✓ Presupuesto eliminado de Firebase. Su enlace dejó de estar disponible.");
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudo eliminar el presupuesto.";
     showAlert(`⚠️ ${msg}`);
@@ -7306,24 +7420,12 @@ function renderClientUnlockDetailsMarkup(id, sub, fallbackNote = "") {
 }
 
 function buildQuotesListMarkup() {
-  const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    return {
-      count: 0,
-      html: `<div class="empty-state" style="padding: 28px 18px; margin: 10px 0; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:12px;">
-        <h3>Configurá tu Token de GitHub para ver y guardar presupuestos</h3>
-        <p style="margin-bottom:14px;">Los presupuestos se guardan como archivos individuales dentro de la carpeta <code>presupuestos/</code> del repositorio configurado.</p>
-        <button type="button" class="btn btn-primary btn-sm" onclick="openGithubModal()">⚙️ Configurar conexión GitHub</button>
-      </div>`,
-    };
-  }
-
   if (mqLoadingList && manualQuotesList.length === 0) {
     return {
       count: 0,
       html: `<div class="empty-state" style="padding: 28px 16px; margin: 10px 0;">
-        <h3>Cargando presupuestos desde GitHub...</h3>
-        <p>Consultando la carpeta <code>presupuestos/</code> del repositorio.</p>
+        <h3>Cargando presupuestos desde Firebase...</h3>
+        <p>Sincronizando en tiempo real.</p>
       </div>`,
     };
   }
@@ -7580,10 +7682,6 @@ async function handleUpdateManualQuote(e) {
   if (!id) return;
 
   const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión para guardar cambios.");
-    return;
-  }
 
   const submitBtn = document.getElementById("eq-submit-btn");
   if (submitBtn) {
@@ -7645,7 +7743,7 @@ async function handleUpdateManualQuote(e) {
     if (activeDossierQuoteId === id) {
       renderQuoteDossierModalBody();
     }
-    showAlert("✓ Presupuesto actualizado en GitHub correctamente.");
+    showAlert("✓ Presupuesto actualizado en Firebase correctamente.");
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudo actualizar el presupuesto.";
     showAlert(`⚠️ ${msg}`);
@@ -8233,10 +8331,6 @@ async function saveDossierInspectionSheet(draftKey) {
   const draft = dossierInspectionDrafts[draftKey];
   if (!draft) return;
   const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión para guardar la ficha.");
-    return;
-  }
 
   const mode = draftKey === "entry" ? "entry" : "delivery";
   const btn = document.getElementById(`dq-save-insp-${draftKey}`);
@@ -8273,7 +8367,7 @@ async function saveDossierInspectionSheet(draftKey) {
     const updatedInternal = extractInternalFromRecord(updated);
     dossierInspectionDrafts[draftKey] = buildInspectionDraftForQuote(updated, updatedInternal, mode);
     renderQuoteDossierModalBody();
-    showAlert(`✓ Ficha de ${mode === "entry" ? "ingreso" : "entrega"} guardada en GitHub correctamente.`);
+    showAlert(`✓ Ficha de ${mode === "entry" ? "ingreso" : "entrega"} guardada en Firebase correctamente.`);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudo guardar la ficha de inspección.";
     showAlert(`⚠️ ${msg}`);
@@ -8288,17 +8382,13 @@ async function saveDossierInspectionSheet(draftKey) {
 async function saveDossierPrivateNotes() {
   if (!activeDossierQuoteId) return;
   const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión.");
-    return;
-  }
   const el = document.getElementById("dq-private-notes");
   const text = String(el ? el.value : "").trim();
   try {
     const gq = await getGithubQuotesModule();
     const updated = await gq.saveQuotePrivateNotes(activeDossierQuoteId, text, cfg);
     syncLocalQuoteCache(updated);
-    showAlert("✓ Nota privada guardada en GitHub.");
+    showAlert("✓ Nota privada guardada en Firebase.");
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudo guardar la nota privada.";
     showAlert(`⚠️ ${msg}`);
@@ -8308,10 +8398,6 @@ async function saveDossierPrivateNotes() {
 async function saveDossierPublicNotes() {
   if (!activeDossierQuoteId) return;
   const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión.");
-    return;
-  }
   const el = document.getElementById("dq-public-notes");
   const text = String(el ? el.value : "").trim();
   try {
@@ -8321,7 +8407,7 @@ async function saveDossierPublicNotes() {
     if (activeAdminSection === "presupuestos") {
       updateManualQuotesListDomOnly();
     }
-    showAlert("✓ Observaciones públicas actualizadas en GitHub.");
+    showAlert("✓ Observaciones públicas actualizadas en Firebase.");
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudieron actualizar las observaciones para el cliente.";
     showAlert(`⚠️ ${msg}`);
@@ -8331,10 +8417,6 @@ async function saveDossierPublicNotes() {
 async function addDossierIntervention() {
   if (!activeDossierQuoteId) return;
   const cfg = getQuotesRepoCfg();
-  if (!cfg.token) {
-    showAlert("⚠️ Configurá tu Token de GitHub en ⚙️ Conexión.");
-    return;
-  }
   const msgEl = document.getElementById("dq-intervention-msg");
   const catEl = document.getElementById("dq-intervention-cat");
   const message = String(msgEl ? msgEl.value : "").trim();
@@ -8349,7 +8431,7 @@ async function addDossierIntervention() {
     syncLocalQuoteCache(updated);
     if (msgEl) msgEl.value = "";
     updateDossierTimelineLogOnly(updated, extractInternalFromRecord(updated));
-    showAlert("✓ Intervención agregada al historial en GitHub.");
+    showAlert("✓ Intervención agregada al historial en Firebase.");
   } catch (err) {
     const msg = err instanceof Error ? err.message : "No se pudo agregar la intervención.";
     showAlert(`⚠️ ${msg}`);
@@ -8374,11 +8456,11 @@ function renderPresupuestosSection() {
     <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 18px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
       <div>
         <div style="font-size: 15px; font-weight: 800; color: #0f172a; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <span>📝 Presupuestos Manuales y Seguimiento Técnico</span>
-          <span style="font-size: 11.5px; background: #e0f2fe; color: #0369a1; padding: 2px 8px; border-radius: 999px; font-weight: 700;">GitHub API (${escapeHtml(cfg.owner)}/${escapeHtml(cfg.repo)})</span>
+          <span>📝 Presupuestos Manuales y Seguimiento en Tiempo Real</span>
+          <span style="font-size: 11.5px; background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 999px; font-weight: 700;">● Firebase Firestore</span>
         </div>
         <p style="font-size: 12.5px; color: #64748b; margin: 3px 0 0 0;">
-          Creá presupuestos individuales en <code>presupuestos/</code>, enviá el enlace único al cliente, registrá fichas de ingreso/entrega y actualizá el avance paso a paso.
+          Creá presupuestos individuales, compartí el enlace privado sin login y recibí la aceptación y el avance sincronizado en tiempo real.
         </p>
         ${mqListError ? `<p style="font-size:12px; color:#dc2626; margin:4px 0 0 0; font-weight:700;">⚠️ ${escapeHtml(mqListError)}</p>` : ""}
       </div>
@@ -8528,18 +8610,19 @@ function renderPresupuestosSection() {
           </label>
 
           <button type="submit" class="btn btn-primary btn-block" ${mqSubmitting ? "disabled" : ""}>
-            ${mqSubmitting ? "Guardando presupuesto en GitHub..." : "✨ Crear presupuesto y generar link"}
+            ${mqSubmitting ? "Guardando presupuesto en Firebase..." : "✨ Crear presupuesto y generar link"}
           </button>
         </form>
 
         ${activeShareQuote ? `
           <div class="mq-share-box" id="mq-created-link-box">
-            <div style="font-size:12.5px; font-weight:800; color:#0f172a;">Link corto listo para enviar (${escapeHtml(activeShareQuote.quoteNumber || activeShareQuote.id)})</div>
+            <div style="font-size:12.5px; font-weight:800; color:#0f172a;">Link privado listo para enviar (${escapeHtml(activeShareQuote.quoteNumber || activeShareQuote.id)})</div>
             <div class="mq-share-url-row">
               <input type="text" readonly value="${escapeHtml(shareUrl)}" onclick="this.select()">
             </div>
             <div class="mq-share-actions">
               <button type="button" class="btn btn-sm btn-primary" onclick="copyManualQuoteLink('${escapeHtml(activeShareQuote.id)}')">📋 Copiar link</button>
+              <button type="button" class="btn btn-sm btn-secondary" onclick="downloadAdminQuotePng('${escapeHtml(activeShareQuote.id)}')">🖼️ Descargar PNG</button>
               <a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success" style="text-decoration:none;">💬 Enviar por WhatsApp</a>
               <a href="${escapeHtml(previewUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="text-decoration:none;">👁️ Ver como cliente</a>
             </div>
@@ -8628,6 +8711,116 @@ window.saveDossierInspectionSheet = saveDossierInspectionSheet;
 window.saveDossierPrivateNotes = saveDossierPrivateNotes;
 window.saveDossierPublicNotes = saveDossierPublicNotes;
 window.addDossierIntervention = addDossierIntervention;
+
+function downloadAdminQuotePng(quoteId) {
+  const quote =
+    manualQuotesList.find((q) => String(q.id) === String(quoteId)) ||
+    (lastGeneratedQuoteObj && String(lastGeneratedQuoteObj.id) === String(quoteId) ? lastGeneratedQuoteObj : null);
+  if (!quote) return;
+
+  const canvas = document.createElement("canvas");
+  const w = 1080;
+  const h = 1350;
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+
+  const st = getManualQuoteStatusInfo(quote.status);
+  const fullModel = [quote.deviceBrand, quote.deviceModel].filter(Boolean).join(" ") || "Equipo";
+  ctx.fillStyle = "#f4f4f6";
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.roundRect(64, 64, w - 128, h - 128, 42);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(10,10,11,0.12)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = "#d71921";
+  ctx.fillRect(120, 128, 16, 16);
+  ctx.fillStyle = "#0a0a0b";
+  ctx.font = '800 36px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText("NISSA", 150, 148);
+
+  const code = String(quote.quoteNumber || "");
+  ctx.fillStyle = "#6e6e75";
+  ctx.font = '700 20px "Space Mono", monospace';
+  ctx.fillText(code, w - 120 - ctx.measureText(code).width, 145);
+
+  ctx.strokeStyle = "rgba(10,10,11,0.09)";
+  ctx.beginPath();
+  ctx.moveTo(120, 188);
+  ctx.lineTo(w - 120, 188);
+  ctx.stroke();
+
+  ctx.fillStyle = "#d71921";
+  ctx.font = '700 22px "Space Mono", monospace';
+  ctx.fillText(String(st.label || "PRESUPUESTO").toUpperCase(), 120, 244);
+
+  ctx.fillStyle = "#0a0a0b";
+  ctx.font = '800 54px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(fullModel.slice(0, 28), 120, 314);
+
+  ctx.fillStyle = "#f4f4f6";
+  ctx.beginPath();
+  ctx.roundRect(120, 356, w - 240, 132, 24);
+  ctx.fill();
+  ctx.fillStyle = "#6e6e75";
+  ctx.font = '700 20px "Space Mono", monospace';
+  ctx.fillText("TOTAL PRESUPUESTADO", 156, 408);
+  ctx.fillStyle = "#0a0a0b";
+  ctx.font = '800 56px "Space Mono", monospace';
+  ctx.fillText(formatQuotePrice(quote.estimatedPrice, quote.currency), 156, 464);
+
+  let cursorY = 556;
+  const writeRow = (label, text) => {
+    if (!text || cursorY > h - 220) return;
+    ctx.fillStyle = "#8e8e95";
+    ctx.font = '700 18px "Space Mono", monospace';
+    ctx.fillText(label.toUpperCase(), 120, cursorY);
+    cursorY += 34;
+    ctx.fillStyle = "#0a0a0b";
+    ctx.font = '500 26px "Plus Jakarta Sans", sans-serif';
+    const words = String(text).split(/\s+/);
+    let line = "";
+    const maxW = w - 240;
+    for (const word of words) {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width > maxW) {
+        ctx.fillText(line, 120, cursorY);
+        cursorY += 34;
+        line = word;
+        if (cursorY > h - 210) break;
+      } else {
+        line = test;
+      }
+    }
+    if (line && cursorY <= h - 200) {
+      ctx.fillText(line, 120, cursorY);
+      cursorY += 46;
+    }
+  };
+
+  writeRow("Reparación solicitada", quote.repairTitle);
+  writeRow("Trabajo a realizar", quote.workToPerform);
+  writeRow("Diagnóstico", quote.diagnosis);
+  writeRow("Garantía oficial", quote.warrantyText);
+  writeRow("Tiempo estimado", quote.estimatedTime);
+  writeRow("Observaciones", quote.notesForClient);
+
+  ctx.fillStyle = "#6e6e75";
+  ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText("NISSA · Servicio Técnico Oficial", 120, h - 114);
+
+  const link = document.createElement("a");
+  link.download = `${code || "presupuesto-nissa"}.png`;
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+window.downloadAdminQuotePng = downloadAdminQuotePng;
 
 
 

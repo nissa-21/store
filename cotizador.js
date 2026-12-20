@@ -358,7 +358,7 @@ function applyPercentToRawPrice(rawPrice, pct) {
   return s;
 }
 
-function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
+function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId, ignoreItemDiscounts = false) {
   if (rawPriceOrRepair === undefined || rawPriceOrRepair === null) {
     return {
       originalPrice: '',
@@ -374,7 +374,7 @@ function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
 
   let rawPrice = rawPriceOrRepair;
   let hasManualOverride = false;
-  let itemDiscountPct = 0; // Desactivado para que ningún descuento individual sea acumulable
+  let itemDiscountPct = 0;
 
   if (typeof rawPriceOrRepair === 'object') {
     const rep = rawPriceOrRepair;
@@ -386,6 +386,16 @@ function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
       hasManualOverride = true;
     } else {
       rawPrice = rep.price;
+    }
+
+    if (!ignoreItemDiscounts) {
+      const tierField = warrantyId === 'basic' ? 'discountBasic' : (warrantyId === 'ultra' ? 'discountUltra' : 'discountEstandar');
+      const tierRaw = rep[tierField];
+      const hasTierField = tierRaw !== undefined && tierRaw !== null && String(tierRaw).trim() !== '';
+      const rawPct = hasTierField ? Number(tierRaw) : Number(rep.discountPercent);
+      if (Number.isFinite(rawPct) && rawPct > 0) {
+        itemDiscountPct = Math.min(95, Math.max(0, rawPct));
+      }
     }
   }
 
@@ -423,14 +433,25 @@ function computeWarrantyPriceDetails(rawPriceOrRepair, warrantyId) {
     effectivePct = Number(adj[warrantyId] ?? (warrantyId === 'basic' ? -20 : warrantyId === 'ultra' ? 30 : 0));
   }
 
-  let baseOriginalStr = applyPercentToRawPrice(rawPrice, 0);
+  // Los descuentos nunca se acumulan: se aplica únicamente un descuento por vez (individual de la reparación o ajuste negativo de garantía)
+  const markupPct = (!hasManualOverride && effectivePct > 0) ? effectivePct : 0;
+  let baseOriginalStr = applyPercentToRawPrice(rawPrice, markupPct);
+  let finalPrice = baseOriginalStr;
   let appliedDiscountPct = 0;
 
-  if (!hasManualOverride && effectivePct < 0 && warrantyId !== 'basic') {
-    appliedDiscountPct = Math.min(95, Math.abs(effectivePct));
+  if (!ignoreItemDiscounts) {
+    if (itemDiscountPct > 0) {
+      appliedDiscountPct = Math.min(95, itemDiscountPct);
+      finalPrice = applyPercentToRawPrice(baseOriginalStr, -appliedDiscountPct);
+    } else if (!hasManualOverride && effectivePct < 0 && warrantyId !== 'basic') {
+      appliedDiscountPct = Math.min(95, Math.abs(effectivePct));
+      finalPrice = applyPercentToRawPrice(baseOriginalStr, -appliedDiscountPct);
+    } else if (!hasManualOverride && effectivePct < 0) {
+      finalPrice = applyPercentToRawPrice(rawPrice, effectivePct);
+    }
+  } else if (!hasManualOverride && effectivePct < 0 && warrantyId === 'basic') {
+    finalPrice = applyPercentToRawPrice(rawPrice, 0);
   }
-
-  let finalPrice = applyPercentToRawPrice(rawPrice, effectivePct);
 
   const origMeta = parsePriceMeta(baseOriginalStr);
   const finalMeta = parsePriceMeta(finalPrice);
@@ -454,12 +475,12 @@ function computeCombinedEntriesDetails(entries) {
   const useMultiOnly = list.length >= 2 && multiDiscountPct > 0;
 
   const items = list.map(entry => {
-    // Si hay 2 o más reparaciones y hay descuento multi-reparación, calculamos el precio base con la garantía estándar (sin descuentos de garantía individuales) para que los descuentos NO sean acumulativos
+    // Si hay 2 o más reparaciones y hay descuento multi-reparación, calculamos el precio base con la garantía estándar y anulamos TODOS los descuentos individuales
     const effectiveWarrantyForBase = useMultiOnly ? 'estandar' : entry.warrantyId;
     return {
       ...entry,
       rep: entry.repairObj,
-      details: computeWarrantyPriceDetails(entry.repairObj, effectiveWarrantyForBase)
+      details: computeWarrantyPriceDetails(entry.repairObj, effectiveWarrantyForBase, useMultiOnly)
     };
   });
 
@@ -507,7 +528,7 @@ function computeCombinedEntriesDetails(entries) {
   const finalCombo = isAllQuotes ? 'Consultar' : formatCombo(finalArs, finalUsd, hasQuoteItems);
 
   const hadTierDiscount = !useMultiOnly && items.some(it => it.details.hasDiscount);
-  const hasDiscount = !isAllQuotes && ((useMultiOnly && multiDiscountPct > 0) || hadTierDiscount) && (origArs > finalArs || origUsd > finalArs);
+  const hasDiscount = !isAllQuotes && ((useMultiOnly && multiDiscountPct > 0) || hadTierDiscount) && (origArs > finalArs || origUsd > finalUsd);
 
   let effectiveDiscountPct = 0;
   if (hasDiscount) {
