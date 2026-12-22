@@ -688,97 +688,6 @@
     </div>
   </div>
 
-  <!-- ========================================================
-       MODAL 2: CONFIGURACIÓN DE CONEXIÓN PARA PUBLICAR
-       ======================================================== -->
-  <div id="github-modal" class="modal-backdrop" style="display: none;">
-    <div class="modal-container">
-      <div class="modal-header">
-        <div>
-          <h2>Configuración de Conexión</h2>
-          <span class="modal-subtitle">Credenciales para que tus cambios se publiquen directamente en la tienda</span>
-        </div>
-        <button type="button" class="modal-close-btn" onclick="closeGithubModal()">✕</button>
-      </div>
-
-      <div class="modal-body">
-        <form id="github-config-form" onsubmit="saveGithubConfig(event)">
-          <div class="form-group">
-            <label for="gh-owner">Usuario: <span class="req">*</span></label>
-            <input type="text" id="gh-owner" placeholder="Ej: nissa-21" required>
-          </div>
-
-          <div class="form-group">
-            <label for="gh-repo">Repositorio: <span class="req">*</span></label>
-            <input type="text" id="gh-repo" placeholder="Ej: store" required>
-          </div>
-
-          <div class="form-group">
-            <label for="gh-branch">Rama:</label>
-            <input type="text" id="gh-branch" placeholder="main" value="main" required>
-          </div>
-
-          <div class="form-group">
-            <label for="gh-path">Archivo de catálogo:</label>
-            <input type="text" id="gh-path" value="products.js" required>
-          </div>
-
-          <div class="form-group">
-            <label for="gh-token">Token de acceso: <span class="req">*</span></label>
-            <div class="input-with-action">
-              <input type="password" id="gh-token" placeholder="Pegá tu token de acceso..." autocomplete="new-password">
-              <button type="button" class="btn-toggle-pass" onclick="togglePassVisibility('gh-token')" title="Ver / Ocultar token">👁️</button>
-              <button type="button" class="btn btn-xs btn-outline" onclick="clearStoredToken()" title="Borrar token guardado en este navegador" style="margin-left: 6px; padding: 6px 10px; font-size: 11.5px; white-space: nowrap;">🗑️ Borrar</button>
-            </div>
-            <div id="gh-token-stored-status" style="margin-top: 6px; font-size: 12px; font-weight: 600; color: #475569;"></div>
-            <span class="form-hint" style="color: #0369a1; font-weight: 500;">🔒 Se guarda únicamente en este navegador de forma privada.</span>
-          </div>
-
-          <div id="gh-test-status" class="status-msg" style="display: none;"></div>
-
-          <div class="modal-footer" style="padding: 16px 0 0; margin-top: 16px;">
-            <button type="button" class="btn btn-outline" onclick="testGithubConnection()">
-              🔌 Probar Conexión
-            </button>
-            <button type="submit" class="btn btn-primary">
-              💾 Guardar cambios
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- ========================================================
-       MODAL 3: VER / COPIAR CÓDIGO GENERADO DE PRODUCTS.JS
-       ======================================================== -->
-  <div id="code-modal" class="modal-backdrop" style="display: none;">
-    <div class="modal-container modal-large">
-      <div class="modal-header">
-        <div>
-          <h2>Código de <code>products.js</code></h2>
-          <span class="modal-subtitle">Contenido listo para copiar o reemplazar en GitHub</span>
-        </div>
-        <button type="button" class="modal-close-btn" onclick="closeCodeModal()">✕</button>
-      </div>
-
-      <div class="modal-body">
-        <textarea id="code-output" class="code-textarea" readonly></textarea>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick="closeCodeModal()">
-          Cerrar
-        </button>
-        <button type="button" class="btn btn-outline" onclick="copyGeneratedCode()">
-          📋 Copiar al Portapapeles
-        </button>
-        <button type="button" class="btn btn-primary" onclick="downloadProductsJs()">
-          📥 Descargar Archivo
-        </button>
-      </div>
-    </div>
-  </div>
 
   <!-- ========================================================
        MODAL 5: AGREGAR NUEVO MODELO DE CELULAR
@@ -1037,36 +946,7 @@
     </div>
   </div>
 
-  <!-- ========================================================
-       MODAL 10: VER / COPIAR CÓDIGO DE COTIZADOR-DATA.JS
-       ======================================================== -->
-  <div id="modal-cotizador-code" class="modal-backdrop" style="display: none;">
-    <div class="modal-container modal-large">
-      <div class="modal-header">
-        <div>
-          <h2>Código de <code>cotizador-data.js</code></h2>
-          <span class="modal-subtitle">Tarifas y modelos completos listos para GitHub</span>
-        </div>
-        <button type="button" class="modal-close-btn" onclick="closeCotizadorCodeModal()">✕</button>
-      </div>
 
-      <div class="modal-body">
-        <textarea id="cotizador-code-output" class="code-textarea" readonly></textarea>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" onclick="closeCotizadorCodeModal()">
-          Cerrar
-        </button>
-        <button type="button" class="btn btn-outline" onclick="copyCotizadorGeneratedCode()">
-          📋 Copiar al Portapapeles
-        </button>
-        <button type="button" class="btn btn-primary" onclick="downloadCotizadorJs()">
-          📥 Descargar cotizador-data.js
-        </button>
-      </div>
-    </div>
-  </div>
   <!-- ========================================================
        MODAL 11: BIBLIOTECA VISUAL DE FOTOS (fotos/ Y CATÁLOGO)
        ======================================================== -->

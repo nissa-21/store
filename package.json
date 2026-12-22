@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build:bundles": "mkdir -p public && cp src/presupuesto.css presupuesto.css && npx esbuild src/presupuestoPage.ts --bundle --format=iife --target=es2020 --minify --outfile=presupuestoPage.bundle.js && npx esbuild src/storefrontFirebase.ts --bundle --format=iife --target=es2020 --minify --outfile=storefrontFirebase.bundle.js && npx esbuild src/adminFirebase.ts --bundle --format=iife --target=es2020 --minify --outfile=adminFirebase.bundle.js && cp presupuesto.css presupuestoPage.bundle.js storefrontFirebase.bundle.js adminFirebase.bundle.js public/",
+    "build:bundles": "npx esbuild presupuestoPage.ts --bundle --format=iife --target=es2020 --minify --outfile=presupuestoPage.bundle.js && npx esbuild storefrontFirebase.ts --bundle --format=iife --target=es2020 --minify --outfile=storefrontFirebase.bundle.js && npx esbuild adminFirebase.ts --bundle --format=iife --target=es2020 --minify --outfile=adminFirebase.bundle.js",
     "build": "npm run build:bundles && vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

@@ -115,8 +115,8 @@ function getProductImage(product) {
     }
   }
 
-  // Retorna la ruta relativa oficial en la carpeta fotos/
-  return `./${PRODUCT_IMAGES_DIR}/${img}`;
+  // Retorna la ruta relativa en la raíz del proyecto (legacy "fotos/" ya fue limpiado arriba)
+  return `./${img}`;
 }
 
 // Cargar imágenes guardadas desde IndexedDB para que se muestren en la tienda pública
@@ -188,14 +188,12 @@ function handleProductImgError(img, productId) {
   const nameWithoutExt = dotIndex !== -1 ? filename.substring(0, dotIndex) : filename;
   const currentExt = dotIndex !== -1 ? filename.substring(dotIndex).toLowerCase() : ".jpg";
 
-  // Intentar ubicaciones y extensiones alternativas (en raíz y en fotos/)
+  // Intentar extensiones alternativas en la raíz
   const candidatePaths = [
     `./${nameWithoutExt}${currentExt}`,
-    `./${PRODUCT_IMAGES_DIR}/${nameWithoutExt}${currentExt}`,
     `./${nameWithoutExt}.png`,
     `./${nameWithoutExt}.webp`,
-    `./${PRODUCT_IMAGES_DIR}/${nameWithoutExt}.png`,
-    `./${PRODUCT_IMAGES_DIR}/${nameWithoutExt}.webp`
+    `./${nameWithoutExt}.jpeg`
   ].filter(p => !currentSrc.endsWith(p.replace(/^\.\//, "")));
 
   if (step < candidatePaths.length) {

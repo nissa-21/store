@@ -13,7 +13,6 @@ export default defineConfig(() => {
           admin: path.resolve(__dirname, 'admin.html'),
           presupuesto: path.resolve(__dirname, 'presupuesto.html'),
           terminos: path.resolve(__dirname, 'terminos.html'),
-          terminosCondiciones: path.resolve(__dirname, 'terminos-y-condiciones/index.html'),
           terminosCondicionesHtml: path.resolve(__dirname, 'terminos-y-condiciones.html'),
           notFound: path.resolve(__dirname, '404.html'),
         },
@@ -66,18 +65,13 @@ export default defineConfig(() => {
                   filename += '.jpg';
                 }
 
-                const fotosDir = pathMod.resolve(__dirname, 'fotos');
-                if (!fs.existsSync(fotosDir)) {
-                  fs.mkdirSync(fotosDir, { recursive: true });
-                }
-
                 const base64Data = dataUrl.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
-                const filePath = pathMod.join(fotosDir, filename);
+                const filePath = pathMod.join(__dirname, filename);
                 fs.writeFileSync(filePath, Buffer.from(base64Data, 'base64'));
 
                 res.statusCode = 200;
                 res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ ok: true, filename, path: `/fotos/${filename}` }));
+                res.end(JSON.stringify({ ok: true, filename, path: `/${filename}` }));
                 return;
               } catch (err: any) {
                 res.statusCode = 500;
@@ -428,8 +422,17 @@ export default defineConfig(() => {
               fs.copyFileSync(src, dest);
             }
           }
-          // Preserve root-absolute paths so nested routes (/p/<token>, /producto/<slug>) never 404 assets
-          for (const htmlFile of ['presupuesto.html', 'index.html']) {
+          // Copy root product/banner images into dist/ after flattening fotos/
+          for (const entry of fs.readdirSync(__dirname)) {
+            if (!/\.(jpe?g|png|webp|gif)$/i.test(entry)) continue;
+            const src = pathMod.join(__dirname, entry);
+            const dest = pathMod.join(distDir, entry);
+            if (fs.statSync(src).isFile()) {
+              fs.copyFileSync(src, dest);
+            }
+          }
+          // Preserve root-absolute paths so nested routes (/p/<token>, /producto/<slug>, /admin/) never 404 assets
+          for (const htmlFile of ['presupuesto.html', 'index.html', 'admin.html']) {
             const htmlPath = pathMod.join(distDir, htmlFile);
             if (!fs.existsSync(htmlPath)) continue;
             let html = fs.readFileSync(htmlPath, 'utf-8');
@@ -437,7 +440,9 @@ export default defineConfig(() => {
               .replace(/href="\.\/presupuesto\.css"/g, 'href="/presupuesto.css"')
               .replace(/src="\.\/presupuestoPage\.bundle\.js"/g, 'src="/presupuestoPage.bundle.js"')
               .replace(/src="\.\/storefrontFirebase\.bundle\.js"/g, 'src="/storefrontFirebase.bundle.js"')
-              .replace(/src="\.\/site-config\.js"/g, 'src="/site-config.js"');
+              .replace(/src="\.\/site-config\.js"/g, 'src="/site-config.js"')
+              .replace(/href="\.\/assets\//g, 'href="/assets/')
+              .replace(/src="\.\/assets\//g, 'src="/assets/');
             fs.writeFileSync(htmlPath, html, 'utf-8');
           }
         },

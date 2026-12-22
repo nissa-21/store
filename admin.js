@@ -551,7 +551,7 @@ function resolveAdminPhoto(img, prod) {
     return custom.dataUrl;
   }
 
-  return "./fotos/" + clean;
+  return "./" + clean;
 }
 
 function updateProductCount() {
@@ -1480,8 +1480,8 @@ function getAllAvailableImages() {
     if (!map.has(name)) {
       map.set(name, {
         filename: name,
-        src: `./fotos/${name}`,
-        source: "fotos/",
+        src: `./${name}`,
+        source: "Raíz (local)",
         isDataUrl: false,
         dataUrl: ""
       });
@@ -5347,7 +5347,7 @@ function renderEstetica() {
   } else if (activeEsteticaSubtab === "banner") {
     const b = cfg.banner || {};
     const imgRaw = b.image || "./banner-nissa.jpg";
-    const imgSrc = imgRaw.startsWith("data:") || imgRaw.startsWith("http") || imgRaw.startsWith("./") || imgRaw.startsWith("/") ? imgRaw : `./fotos/${imgRaw}`;
+    const imgSrc = imgRaw.startsWith("data:") || imgRaw.startsWith("http") || imgRaw.startsWith("./") || imgRaw.startsWith("/") ? imgRaw : `./${imgRaw.replace(/^fotos\//, "")}`;
 
     container.innerHTML = `
       <div class="estetica-card">

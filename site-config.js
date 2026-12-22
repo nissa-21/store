@@ -276,7 +276,7 @@ function applyNissaSiteConfig() {
       } else if (cfg.banner.image.startsWith("data:") || cfg.banner.image.startsWith("http") || cfg.banner.image.startsWith("./") || cfg.banner.image.startsWith("/")) {
         bannerImg.src = cfg.banner.image;
       } else {
-        bannerImg.src = "./fotos/" + cfg.banner.image;
+        bannerImg.src = "./" + cfg.banner.image.replace(/^(\.\/|\/)+/, "").replace(/^fotos\//, "");
       }
     }
     var bannerBadge = document.querySelector("#welcome-banner .welcome-badge");
