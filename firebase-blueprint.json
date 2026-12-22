@@ -1,0 +1,310 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered customer account profile scoped strictly to its owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "CatalogProduct": {
+      "title": "CatalogProduct",
+      "description": "Public storefront product document managed exclusively by admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "name": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "tag": { "type": "string", "maxLength": 80 },
+        "price": { "type": "number" },
+        "price3": { "type": "number" },
+        "price5": { "type": "number" },
+        "price20": { "type": "number" },
+        "image": { "type": "string", "maxLength": 400 },
+        "images": { "type": "array" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "features": { "type": "array" },
+        "specs": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "price", "updatedAt"]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Public storefront branding, banner, navigation, info cards, theme and reviews.",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "object" },
+        "theme": { "type": "object" },
+        "sectionOrder": { "type": "array" },
+        "navTabs": { "type": "array" },
+        "banner": { "type": "object" },
+        "cotizadorSection": { "type": "object" },
+        "tiendaSection": { "type": "object" },
+        "infoSection": { "type": "object" },
+        "reviewsSection": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "CotizadorConfig": {
+      "title": "CotizadorConfig",
+      "description": "Global settings, warranties and multi-repair non-cumulative discounts for the repair estimator.",
+      "type": "object",
+      "properties": {
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "businessName": { "type": "string", "maxLength": 120 },
+        "showTerms": { "type": "boolean" },
+        "termsText": { "type": "string", "maxLength": 2000 },
+        "warrantyAdjustments": { "type": "object" },
+        "multiRepairDiscounts": { "type": "object" },
+        "warrantyLabels": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "CotizadorBrandData": {
+      "title": "CotizadorBrandData",
+      "description": "Repair models and prices partitioned by category and brand to stay under Firestore document limits.",
+      "type": "object",
+      "properties": {
+        "section": { "type": "string", "enum": ["celulares", "consolas", "joysticks", "computadoras"] },
+        "brand": { "type": "string", "maxLength": 120 },
+        "order": { "type": "number" },
+        "payload": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["section", "order", "payload", "updatedAt"]
+    },
+    "PrivateQuote": {
+      "title": "PrivateQuote",
+      "description": "Full repair quote record containing PII, private admin notes, inspections and acceptance details.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "shareToken": { "type": "string", "maxLength": 64 },
+        "quoteNumber": { "type": "string", "maxLength": 40 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pendiente",
+            "aceptado",
+            "rechazado",
+            "equipo_recibido",
+            "en_diagnostico",
+            "en_revision",
+            "esperando_autorizacion",
+            "esperando_repuesto",
+            "en_reparacion",
+            "en_pruebas",
+            "reparacion_finalizada",
+            "listo",
+            "entregado",
+            "cancelado"
+          ]
+        },
+        "deviceCategory": { "type": "string", "maxLength": 40 },
+        "deviceBrand": { "type": "string", "maxLength": 100 },
+        "deviceModel": { "type": "string", "maxLength": 160 },
+        "deviceSerialOrImei": { "type": "string", "maxLength": 160 },
+        "deviceReceptionState": { "type": "string", "maxLength": 500 },
+        "clientUid": { "type": "string", "maxLength": 128 },
+        "clientFirstName": { "type": "string", "maxLength": 80 },
+        "clientLastName": { "type": "string", "maxLength": 80 },
+        "clientName": { "type": "string", "maxLength": 160 },
+        "clientDni": { "type": "string", "maxLength": 40 },
+        "clientPhone": { "type": "string", "maxLength": 50 },
+        "clientWhatsapp": { "type": "string", "maxLength": 50 },
+        "clientEmail": { "type": "string", "maxLength": 160 },
+        "clientAddress": { "type": "string", "maxLength": 240 },
+        "repairTitle": { "type": "string", "maxLength": 240 },
+        "diagnosis": { "type": "string", "maxLength": 2000 },
+        "workToPerform": { "type": "string", "maxLength": 2000 },
+        "estimatedPrice": { "type": "number" },
+        "currency": { "type": "string", "enum": ["ARS", "USD"] },
+        "warrantyText": { "type": "string", "maxLength": 240 },
+        "discountType": { "type": "string", "enum": ["none", "percent", "fixed"] },
+        "discountValue": { "type": "number" },
+        "discountNote": { "type": "string", "maxLength": 160 },
+        "enableWarrantySelector": { "type": "boolean" },
+        "warrantyOptions": { "type": "object" },
+        "selectedWarrantyKey": { "type": "string", "enum": ["basic", "estandar", "ultra"] },
+        "finalAcceptedPrice": { "type": "number" },
+        "estimatedTime": { "type": "string", "maxLength": 160 },
+        "notesForClient": { "type": "string", "maxLength": 2000 },
+        "privateNotes": { "type": "string", "maxLength": 4000 },
+        "requireDeviceAccess": { "type": "boolean" },
+        "statusHistory": { "type": "array" },
+        "interventions": { "type": "array" },
+        "entryInspection": { "type": "object" },
+        "deliveryInspection": { "type": "object" },
+        "clientSubmission": { "type": "object" },
+        "rejectionReason": { "type": "string", "maxLength": 600 },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "rejectedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shareToken", "quoteNumber", "status", "repairTitle", "estimatedPrice", "currency", "createdAt", "updatedAt"]
+    },
+    "PublicQuote": {
+      "title": "PublicQuote",
+      "description": "Public-safe quote projection keyed by unguessable shareToken. Never stores DNI, email, phone, address, or unlock codes.",
+      "type": "object",
+      "properties": {
+        "shareToken": { "type": "string", "maxLength": 64 },
+        "quoteId": { "type": "string", "maxLength": 128 },
+        "quoteNumber": { "type": "string", "maxLength": 40 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pendiente",
+            "aceptado",
+            "rechazado",
+            "equipo_recibido",
+            "en_diagnostico",
+            "en_revision",
+            "esperando_autorizacion",
+            "esperando_repuesto",
+            "en_reparacion",
+            "en_pruebas",
+            "reparacion_finalizada",
+            "listo",
+            "entregado",
+            "cancelado"
+          ]
+        },
+        "deviceCategory": { "type": "string", "maxLength": 40 },
+        "deviceBrand": { "type": "string", "maxLength": 100 },
+        "deviceModel": { "type": "string", "maxLength": 160 },
+        "deviceSerialOrImei": { "type": "string", "maxLength": 160 },
+        "deviceReceptionState": { "type": "string", "maxLength": 500 },
+        "repairTitle": { "type": "string", "maxLength": 240 },
+        "diagnosis": { "type": "string", "maxLength": 2000 },
+        "workToPerform": { "type": "string", "maxLength": 2000 },
+        "estimatedPrice": { "type": "number" },
+        "currency": { "type": "string", "enum": ["ARS", "USD"] },
+        "warrantyText": { "type": "string", "maxLength": 240 },
+        "discountType": { "type": "string", "enum": ["none", "percent", "fixed"] },
+        "discountValue": { "type": "number" },
+        "discountNote": { "type": "string", "maxLength": 160 },
+        "enableWarrantySelector": { "type": "boolean" },
+        "warrantyOptions": { "type": "object" },
+        "selectedWarrantyKey": { "type": "string", "enum": ["basic", "estandar", "ultra"] },
+        "finalAcceptedPrice": { "type": "number" },
+        "estimatedTime": { "type": "string", "maxLength": 160 },
+        "notesForClient": { "type": "string", "maxLength": 2000 },
+        "requireDeviceAccess": { "type": "boolean" },
+        "clientUid": { "type": "string", "maxLength": 128 },
+        "acceptedCustomerFirstName": { "type": "string", "maxLength": 80 },
+        "rejectionReason": { "type": "string", "maxLength": 600 },
+        "statusHistory": { "type": "array" },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "rejectedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shareToken", "quoteId", "quoteNumber", "status", "repairTitle", "estimatedPrice", "currency", "createdAt", "updatedAt"]
+    },
+    "QuoteResponse": {
+      "title": "QuoteResponse",
+      "description": "Write-only client acceptance or rejection submission from a private quote link. Readable only by admins.",
+      "type": "object",
+      "properties": {
+        "shareToken": { "type": "string", "maxLength": 64 },
+        "quoteId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["aceptar", "rechazar"] },
+        "customerFirstName": { "type": "string", "maxLength": 80 },
+        "customerLastName": { "type": "string", "maxLength": 80 },
+        "customerDni": { "type": "string", "maxLength": 40 },
+        "customerPhone": { "type": "string", "maxLength": 50 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "customerAddress": { "type": "string", "maxLength": 240 },
+        "deviceColorOrImei": { "type": "string", "maxLength": 160 },
+        "unlockMethod": { "type": "string", "enum": ["none", "pin", "password", "pattern"] },
+        "unlockCode": { "type": "string", "maxLength": 80 },
+        "unlockPattern": { "type": "array" },
+        "unlockNotes": { "type": "string", "maxLength": 400 },
+        "customerNotes": { "type": "string", "maxLength": 1000 },
+        "rejectionReason": { "type": "string", "maxLength": 600 },
+        "acceptedTerms": { "type": "boolean" },
+        "selectedWarrantyKey": { "type": "string", "enum": ["basic", "estandar", "ultra"] },
+        "selectedWarrantyPrice": { "type": "number" },
+        "submittedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shareToken", "quoteId", "action", "createdAt"]
+    },
+    "ClientQuoteRef": {
+      "title": "ClientQuoteRef",
+      "description": "Client-owned index linking a signed-in customer to their shareToken for the Mis Presupuestos portal.",
+      "type": "object",
+      "properties": {
+        "shareToken": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shareToken", "ownerUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role records verified by Firestore rules."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles."
+    },
+    "/users/{uid}/quotes/{shareToken}": {
+      "schema": { "$ref": "#/entities/ClientQuoteRef" },
+      "description": "References to quotes linked to a signed-in customer account."
+    },
+    "/catalog/{productId}": {
+      "schema": { "$ref": "#/entities/CatalogProduct" },
+      "description": "Public product catalog managed by admins."
+    },
+    "/config/site": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Public site theme, banner, nav, info cards and reviews."
+    },
+    "/config/cotizador": {
+      "schema": { "$ref": "#/entities/CotizadorConfig" },
+      "description": "Public repair estimator settings, warranties and multi-repair discounts."
+    },
+    "/cotizadorBrands/{brandDocId}": {
+      "schema": { "$ref": "#/entities/CotizadorBrandData" },
+      "description": "Repair models and prices partitioned by category and brand."
+    },
+    "/quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/PrivateQuote" },
+      "description": "Full admin-only repair quotes with PII, inspections and private notes."
+    },
+    "/publicQuotes/{shareToken}": {
+      "schema": { "$ref": "#/entities/PublicQuote" },
+      "description": "Public-safe quote projection accessible only by exact unguessable shareToken."
+    },
+    "/quoteResponses/{shareToken}": {
+      "schema": { "$ref": "#/entities/QuoteResponse" },
+      "description": "Write-only client acceptance/rejection payloads readable only by admins."
+    }
+  }
+}
